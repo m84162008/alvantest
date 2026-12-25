@@ -961,9 +961,9 @@
           ✏️ دانلود نسخه پشتیبان مؤلف (با حفظ امکان ویرایش و تغییر فایل‌ها)
         </button>
       </div>
-      <div id="export-download-ready" class="hidden bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center space-y-2">
+      <div id="export-download-ready" class="bg-emerald-50 border border-emerald-200 rounded-xl p-3 text-center space-y-2 hidden">
         <div class="text-xs font-bold text-emerald-800">✅ فایل خروجی آماده است! اگر دانلود خودکار شروع نشد، دکمه زیر را بزنید:</div>
-        <a id="export-manual-link" href="#" download="alvan1_lesson1_student_final.html" class="inline-block px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">⬇️ دریافت مستقیم فایل خروجی</a>
+        <a id="export-manual-link" href="blob:https://510fsj3hts71fstfm4kza4gcxuud5y67q95g6zrt9sdlqat9y9-h994388388.scf.usercontent.goog/06883129-ab1f-4ec1-aa30-e03040572548" download="alvan1_lesson1_author_backup.html" class="inline-block px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">⬇️ دریافت مستقیم فایل خروجی</a>
       </div>
     </div>
   </div>
@@ -987,7 +987,7 @@
   </div>
 
   <!-- Level 1 Privacy Blur Shield -->
-  <div id="privacy-blur-shield" class="fixed inset-0 z-[90] hidden bg-slate-950/75 backdrop-blur-xl flex items-center justify-center p-6 text-center cursor-pointer">
+  <div id="privacy-blur-shield" class="fixed inset-0 z-[90] bg-slate-950/75 backdrop-blur-xl flex items-center justify-center p-6 text-center cursor-pointer hidden">
     <div class="bg-white/95 rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-amber-300 space-y-3">
       <div class="text-3xl">🛡️</div>
       <div class="font-extrabold text-[#145369] text-base">محتوای آموزشی ألوان ۱ محافظت می‌شود</div>
@@ -2985,6 +2985,80 @@
       });
     }
 
+    function encodeMonoWavFromFloat32(samples, sampleRate) {
+      const buffer = new ArrayBuffer(44 + samples.length * 2);
+      const view = new DataView(buffer);
+      const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+      writeStr(0, "RIFF");
+      view.setUint32(4, 36 + samples.length * 2, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      view.setUint32(16, 16, true);
+      view.setUint16(20, 1, true); // PCM
+      view.setUint16(22, 1, true); // Mono
+      view.setUint32(24, sampleRate, true);
+      view.setUint32(28, sampleRate * 2, true);
+      view.setUint16(32, 2, true);
+      view.setUint16(34, 16, true);
+      writeStr(36, "data");
+      view.setUint32(40, samples.length * 2, true);
+      let offset = 44;
+      for (let i = 0; i < samples.length; i++, offset += 2) {
+        const s = Math.max(-1, Math.min(1, samples[i]));
+        view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      }
+      return new Blob([buffer], { type: "audio/wav" });
+    }
+
+    async function convertAudioBlobForGemini(blob, fallbackMime = "audio/webm") {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (Ctx && blob) {
+          const ctx = new Ctx();
+          const arrBuf = await blob.arrayBuffer();
+          const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
+          const targetRate = 16000;
+          let monoSamples;
+          if (typeof OfflineAudioContext !== "undefined") {
+            const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
+            const offCtx = new OfflineAudioContext(1, length, targetRate);
+            const srcNode = offCtx.createBufferSource();
+            srcNode.buffer = decoded;
+            srcNode.connect(offCtx.destination);
+            srcNode.start(0);
+            const rendered = await offCtx.startRendering();
+            monoSamples = rendered.getChannelData(0);
+          } else {
+            monoSamples = decoded.getChannelData(0);
+          }
+          try { ctx.close(); } catch (e) {}
+          const wavBlob = encodeMonoWavFromFloat32(monoSamples, typeof OfflineAudioContext !== "undefined" ? targetRate : decoded.sampleRate);
+          const data = await blobToPureBase64(wavBlob);
+          return { mimeType: "audio/wav", data };
+        }
+      } catch (e) {}
+      const cleanMime = String(fallbackMime || (blob && blob.type) || "audio/webm").split(";")[0].trim() || "audio/webm";
+      return { mimeType: cleanMime, data: await blobToPureBase64(blob) };
+    }
+
+    function extractJsonFromGeminiResponse(data) {
+      const respParts = data?.candidates?.[0]?.content?.parts || [];
+      const nonThought = respParts.filter(p => p && typeof p.text === "string" && !p.thought).map(p => p.text).join("\n").trim();
+      const rawTxt = nonThought || respParts.map(p => (p && typeof p.text === "string") ? p.text : "").join("\n").trim();
+      if (!rawTxt) throw new Error("مدل پاسخی برنگرداند (خروجی خالی).");
+      const cleaned = rawTxt.replace(/```json/gi, "").replace(/```/g, "").trim();
+      try {
+        return JSON.parse(cleaned);
+      } catch (e) {
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        if (firstBrace !== -1 && lastBrace > firstBrace) {
+          return JSON.parse(cleaned.slice(firstBrace, lastBrace + 1));
+        }
+        throw new Error("فرمت پاسخ مدل قابل خواندن نبود: " + cleaned.slice(0, 120));
+      }
+    }
+
     async function getReferenceAudioInlineData(slotKey) {
       try {
         if (slotKey.startsWith("sn_") || slotKey === "s3_main") {
@@ -3132,7 +3206,7 @@
     }
 
     async function evaluateRecordingWithGemini(slotKey, rec, spec) {
-      const studentB64 = await blobToPureBase64(rec.blob);
+      const studentInline = await convertAudioBlobForGemini(rec.blob, rec.mimeType || "audio/webm");
       const refInline = spec.mode === "pronunciation" ? await getReferenceAudioInlineData(slotKey) : null;
       const parts = [];
 
@@ -3148,7 +3222,7 @@
             'فقط یک JSON معتبر با این کلیدها برگردان: {"stars": 1|2|3, "passed": true|false, "intent_score": 0..100, "feedback": "بازخورد کوتاه، دقیق و صمیمی فارسی حداکثر ۲ جمله"}'
           ].join("\n")
         });
-        parts.push({ inlineData: { mimeType: rec.mimeType || "audio/webm", data: studentB64 } });
+        parts.push({ inlineData: studentInline });
       } else if (spec.mode === "atr_transcript") {
         parts.push({
           text: [
@@ -3163,7 +3237,7 @@
             'فقط یک JSON معتبر با این کلیدها برگردان: {"transcript": "متن دقیق پیاده‌شده از صدای دانش‌آموز", "stars": 1|2|3, "passed": true|false, "intent_score": 0..100, "feedback": "بازخورد کوتاه، دقیق و صمیمی فارسی حداکثر ۲ جمله"}'
           ].join("\n")
         });
-        parts.push({ inlineData: { mimeType: rec.mimeType || "audio/webm", data: studentB64 } });
+        parts.push({ inlineData: studentInline });
       } else {
         parts.push({
           text: [
@@ -3178,19 +3252,17 @@
           ].join("\n")
         });
         if (refInline) parts.push({ inlineData: refInline });
-        parts.push({ inlineData: { mimeType: rec.mimeType || "audio/webm", data: studentB64 } });
+        parts.push({ inlineData: studentInline });
       }
 
       const { data } = await callGeminiWithFallback({
         contents: [{ role: "user", parts }],
         generationConfig: {
           temperature: 0.3,
-          maxOutputTokens: 360,
-          responseMimeType: "application/json"
+          maxOutputTokens: 1600
         }
-      });
-      const rawTxt = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      const parsed = JSON.parse(rawTxt.replace(/^```json\s*|\s*```$/g, "").trim());
+      }, null, { requireAudio: true });
+      const parsed = extractJsonFromGeminiResponse(data);
       const wordAcc = Math.min(100, Math.max(0, Number(parsed.word_accuracy_score ?? parsed.coin_score) || 85));
       const toneAcc = Math.min(100, Math.max(0, Number(parsed.tone_score ?? parsed.mood_score) || 85));
       return {
@@ -6905,6 +6977,8 @@
           const scoreModel = (name) => {
             const l = name.toLowerCase();
             let score = 0;
+            if (l.startsWith("gemini-")) score += 200;
+            if (l.includes("gemma")) score -= 150;
             if (l.includes("flash")) score += 100;
             if (l.includes("gemini-3") || l.includes("gemini-2.5")) score += 40;
             else if (l.includes("gemini-2.0")) score += 25;
@@ -6929,8 +7003,11 @@
       if (lower.includes("location is not supported") || lower.includes("user location")) {
         return "موقعیت جغرافیایی (IP) فعلی توسط گوگل پشتیبانی نمی‌شود؛ سرور VPN خود را روی آمریکا بگذارید.";
       }
-      if (lower.includes("api_key_invalid") || lower.includes("api key not valid") || lower.includes("http 400") || lower.includes("http 403")) {
+      if (lower.includes("api_key_invalid") || lower.includes("api key not valid") || lower.includes("http 403")) {
         return "کلید API نامعتبر است یا دسترسی ندارد؛ مطمئن شوید کلید را بدون فاصله اضافی از Google AI Studio کپی کرده‌اید.";
+      }
+      if (lower.includes("http 400")) {
+        return `خطای درخواست به مدل (${msg.slice(0, 140)}).`;
       }
       if (lower.includes("429") || lower.includes("quota") || lower.includes("resource_exhausted")) {
         return "سهمیه رایگان لحظه‌ای این کلید پر شده است؛ یک دقیقه صبر کنید و دوباره امتحان کنید.";
@@ -6944,13 +7021,17 @@
       return `خطای اتصال: ${msg || "نامشخص"}`;
     }
 
-    async function callGeminiWithFallback(bodyObj, overrideKey = null) {
+    async function callGeminiWithFallback(bodyObj, overrideKey = null, opts = {}) {
       const key = (overrideKey !== null ? overrideKey : agentState.apiKey || "").trim();
       if (!key) throw new Error("کلید API وارد نشده است.");
       await discoverAvailableGeminiModels(key);
-      const ordered = activeGeminiModel
+      let ordered = activeGeminiModel
         ? [activeGeminiModel, ...GEMINI_MODEL_CANDIDATES.filter(m => m !== activeGeminiModel)]
         : [...GEMINI_MODEL_CANDIDATES];
+      if (opts && opts.requireAudio) {
+        const audioModels = ordered.filter(m => /^gemini-/i.test(m));
+        if (audioModels.length > 0) ordered = audioModels;
+      }
       let lastErr = null;
       for (const model of ordered) {
         const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(key)}`;
@@ -6970,7 +7051,7 @@
             } catch (e) {}
             const err = new Error(detail);
             lastErr = err;
-            if (res.status === 404 || res.status === 429) continue; // Skip unavailable or zero-quota model and try next
+            if (res.status === 404 || res.status === 429 || (opts && opts.requireAudio && res.status === 400 && !detail.toLowerCase().includes("api_key_invalid") && !detail.toLowerCase().includes("api key not valid"))) continue;
             throw err;
           }
           const data = await res.json();
