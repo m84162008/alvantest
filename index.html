@@ -1,12 +1,674 @@
 <!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<html lang="fa" dir="rtl"><head>
+<script data-gemini-client-app-runtime="true" data-bard-client-injected="true">(function() {
+  // Rate limit: cap messages per 1000ms window to avoid freezing parent window on infinite log loops
+  var MAX_MESSAGES_PER_SEC = 100;
+  var windowStart = Date.now();
+  var sentCount = 0;
+  function postToParent(msg) {
+    var now = Date.now();
+    if (now - windowStart >= 1000) {
+      windowStart = now;
+      sentCount = 0;
+    }
+    if (sentCount >= MAX_MESSAGES_PER_SEC) {
+      return;
+    }
+    sentCount++;
+    window.parent.postMessage(msg, '*');
+  }
+
+  // 1. Console & Error Interception
+  var originalConsoleLog = console.log;
+  var originalConsoleWarn = console.warn;
+  var originalConsoleError = console.error;
+
+  function stringifyArg(arg) {
+    if (arg instanceof Error) {
+      return arg.message || String(arg);
+    }
+    if (typeof arg === 'object' && arg !== null) {
+      try {
+        return JSON.stringify(arg);
+      } catch (e) {
+        return '[Circular Object]';
+      }
+    }
+    return String(arg);
+  }
+
+  function stringifyArgs(args) {
+    var parts = [];
+    for (var i = 0; i < args.length; i++) {
+      parts.push(stringifyArg(args[i]));
+    }
+    return parts.join(' ');
+  }
+
+  function getErrorDetails(err) {
+    if (err instanceof Error) {
+      return {
+        message: err.message || String(err),
+        name: err.name || 'Error',
+        stack: err.stack || null
+      };
+    }
+    try {
+      return {
+        message: typeof err === 'string' ? err : JSON.stringify(err),
+        name: 'UnknownErrorType',
+        stack: null
+      };
+    } catch (e) {
+      return {
+        message: String(err),
+        name: 'UnknownErrorType',
+        stack: null
+      };
+    }
+  }
+
+  console.log = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var message = stringifyArgs(args);
+    postToParent({
+      type: 'log',
+      level: 'log',
+      message: message,
+      timestamp: Date.now()
+    });
+    if (originalConsoleLog) {
+      originalConsoleLog.apply(console, args);
+    }
+  };
+
+  console.warn = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var message = stringifyArgs(args);
+    postToParent({
+      type: 'log',
+      level: 'warn',
+      message: message,
+      timestamp: Date.now()
+    });
+    if (originalConsoleWarn) {
+      originalConsoleWarn.apply(console, args);
+    }
+  };
+
+  console.error = function() {
+    var args = Array.prototype.slice.call(arguments);
+    var errArg = null;
+    for (var i = 0; i < args.length; i++) {
+      if (args[i] instanceof Error || (args[i] && typeof args[i] === 'object' && 'stack' in args[i])) {
+        errArg = args[i];
+        break;
+      }
+    }
+    var first = args[0];
+    var details = getErrorDetails(errArg || first);
+    var name = first instanceof Error ? getErrorDetails(first).name : 'ConsoleLoggedError';
+    var message = args.length > 1 ? stringifyArgs(args) : details.message;
+    postToParent({
+      type: 'error',
+      source: 'CONSOLE_ERROR',
+      message: message,
+      name: name,
+      stack: details.stack,
+      timestamp: Date.now()
+    });
+    if (originalConsoleError) {
+      originalConsoleError.apply(console, args);
+    }
+  };
+
+  window.addEventListener('error', function(event) {
+    var details = event.error ? getErrorDetails(event.error) : {
+      message: event.message || 'Script error',
+      name: 'GlobalError',
+      stack: null
+    };
+    postToParent({
+      type: 'error',
+      source: 'global',
+      message: details.message,
+      name: details.name,
+      stack: details.stack,
+      timestamp: Date.now()
+    });
+  });
+
+  window.addEventListener('unhandledrejection', function(event) {
+    var details = getErrorDetails(event.reason);
+    postToParent({
+      type: 'error',
+      source: 'unhandledrejection',
+      message: details.message || 'Unhandled Promise Rejection',
+      name: details.name || 'UnhandledRejection',
+      stack: details.stack,
+      timestamp: Date.now()
+    });
+  });
+
+  // 2. Prevent Scroll Chaining
+(function() {
+  if (window.__GEMINI_SCROLL_CHAINING_GUARD_INSTALLED__) {
+    return;
+  }
+  window.__GEMINI_SCROLL_CHAINING_GUARD_INSTALLED__ = true;
+
+  var SCROLL_KEYS = {
+    'ArrowUp': 1, 'ArrowDown': 1, 'ArrowLeft': 1, 'ArrowRight': 1,
+    ' ': 1, 'Spacebar': 1, 'PageUp': 1, 'PageDown': 1, 'Home': 1, 'End': 1
+  };
+  var HORIZONTAL_KEYS = { 'ArrowLeft': 1, 'ArrowRight': 1 };
+  var SPACE_KEYS = { ' ': 1, 'Spacebar': 1 };
+  var INTERACTIVE_SPACE_SELECTOR =
+    "button, a, summary, [role='button'], [role='checkbox'], [role='tab'], [role='switch'], [role='menuitem'], [role='option'], [role='radio'], [role='slider']";
+
+  function isTextEntryTarget(target) {
+    if (!target) return false;
+    var tagName = target.tagName;
+    return tagName === 'INPUT' || tagName === 'TEXTAREA' ||
+      tagName === 'SELECT' || target.isContentEditable === true;
+  }
+
+  function isInteractiveSpaceTarget(target) {
+    if (!target) return false;
+    var tagName = target.tagName;
+    if (tagName === 'BUTTON' || tagName === 'A' || tagName === 'SUMMARY') {
+      return true;
+    }
+    return typeof target.closest === 'function' && Boolean(target.closest(INTERACTIVE_SPACE_SELECTOR));
+  }
+
+  function canScroll(node, horizontal) {
+    var overflows = horizontal ? node.scrollWidth > node.clientWidth
+                               : node.scrollHeight > node.clientHeight;
+    if (!overflows) return false;
+    var style = window.getComputedStyle(node);
+    var overflow = horizontal ? style.overflowX : style.overflowY;
+    return overflow === 'auto' || overflow === 'scroll';
+  }
+
+  function hasScrollableAncestor(target, horizontal) {
+    var node = target;
+    while (node && node !== document.documentElement) {
+      if (canScroll(node, horizontal)) return true;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function rootCanScroll(horizontal) {
+    var scroller = document.scrollingElement || document.documentElement;
+    if (!scroller) return false;
+    return horizontal ? scroller.scrollWidth > window.innerWidth + 1
+                      : scroller.scrollHeight > window.innerHeight + 1;
+  }
+
+  window.addEventListener('keydown', function(event) {
+    if (!SCROLL_KEYS[event.key]) return;
+    if (event.defaultPrevented) return;
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (isTextEntryTarget(event.target)) return;
+    if (SPACE_KEYS[event.key] && isInteractiveSpaceTarget(event.target)) return;
+
+    var horizontal = !!HORIZONTAL_KEYS[event.key];
+    if (rootCanScroll(horizontal)) return;
+    if (hasScrollableAncestor(event.target, horizontal)) return;
+
+    event.preventDefault();
+  }, { passive: false });
+})();
+})();</script>
+<script data-bard-client-injected="true">(function() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  var SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+  var PROTOCOL_RELATIVE_RE = /^\/\/[^/\s\\]/;
+
+  function postBlocked(href) {
+    if (window.parent && window.parent !== window) {
+      window.parent.postMessage(
+        {
+          type: 'blockedRelativeNavigation',
+          href: typeof href === 'string' ? href.slice(0, 200) : ''
+        },
+        '*'
+      );
+    }
+  }
+
+  function parseHttpUrl(raw) {
+    try {
+      var parsed = new URL(raw);
+      if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+        return parsed;
+      }
+    } catch (err) {}
+    return null;
+  }
+
+  // SafeContentFrame runs on protocol 'blob:' with origin 'https://<hash>.scf.usercontent.goog'
+  // (or on 'https:' under unsafeDocumentWrite), so compare origin regardless of loc.protocol.
+  function isSameSandboxOriginHttpUrl(parsed) {
+    var loc = window.location;
+    return Boolean(loc && loc.origin && loc.origin !== 'null' && parsed.origin === loc.origin);
+  }
+
+  function isSameDocumentHashUrl(parsed) {
+    var loc = window.location;
+    if (!loc || !parsed.hash) {
+      return false;
+    }
+    return (
+      parsed.protocol === loc.protocol &&
+      parsed.origin === loc.origin &&
+      parsed.pathname === loc.pathname &&
+      parsed.search === loc.search
+    );
+  }
+
+  // Action-less forms and href="" resolve to the current blob: URL (plus a query string for GET),
+  // which cannot be re-fetched and lands on an error page instead of reloading the preview.
+  function isCurrentBlobDocumentUrl(parsed) {
+    var loc = window.location;
+    if (!loc || loc.protocol !== 'blob:' || parsed.protocol !== 'blob:') {
+      return false;
+    }
+    var currentHref = typeof loc.href === 'string' ? loc.href : '';
+    return parsed.href.split(/[?#]/)[0] === currentHref.split(/[?#]/)[0];
+  }
+
+  function getExternalBaseUrl() {
+    var baseEl = document.querySelector('base[href]');
+    if (!baseEl) {
+      return null;
+    }
+    var rawBase = (baseEl.getAttribute('href') || '').trim();
+    if (!rawBase) {
+      return null;
+    }
+    var candidate = PROTOCOL_RELATIVE_RE.test(rawBase) ? 'https:' + rawBase : rawBase;
+    var parsed = parseHttpUrl(candidate);
+    if (!parsed || isSameSandboxOriginHttpUrl(parsed)) {
+      return null;
+    }
+    return parsed;
+  }
+
+  function getTargetElement(target) {
+    if (!target) {
+      return null;
+    }
+    return target.nodeType === 1 ? target : target.parentElement || null;
+  }
+
+  function isPrimaryUnmodifiedClick(event) {
+    return (
+      (typeof event.button !== 'number' || event.button === 0) &&
+      !event.metaKey &&
+      !event.ctrlKey &&
+      !event.shiftKey &&
+      !event.altKey
+    );
+  }
+
+  function openExternalUrl(url) {
+    if (typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  }
+
+  function handleExternalOrSameOriginHttp(event, rawHref, parsed, targetAttr, forceOpenInNewTab) {
+    if (isSameDocumentHashUrl(parsed)) {
+      return;
+    }
+    if (isSameSandboxOriginHttpUrl(parsed)) {
+      event.preventDefault();
+      postBlocked(rawHref);
+      return;
+    }
+    if ((forceOpenInNewTab || targetAttr !== '_blank') && isPrimaryUnmodifiedClick(event)) {
+      event.preventDefault();
+      openExternalUrl(parsed.href);
+    }
+  }
+
+  // Bubble phase on window so guest SPA routers and document click listeners that call
+  // event.preventDefault() run before this fallback intercepts the navigation.
+  window.addEventListener('click', function(event) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    var element = getTargetElement(event.target);
+    if (!element || typeof element.closest !== 'function') {
+      return;
+    }
+    var anchor = element.closest('a[href], area[href]');
+    if (!anchor || anchor.hasAttribute('download')) {
+      return;
+    }
+    var rawHref = (anchor.getAttribute('href') || '').trim();
+    // Empty href="" is a cross-document navigation to the current document (or <base href>), so it
+    // falls through to the external-base / blocked handling below instead of returning early.
+    if (rawHref.charAt(0) === '#') {
+      return;
+    }
+    var targetAttr = (anchor.getAttribute('target') || '').trim().toLowerCase();
+    var isBlob = Boolean(window.location && window.location.protocol === 'blob:');
+
+    if (PROTOCOL_RELATIVE_RE.test(rawHref)) {
+      var protoUrl = parseHttpUrl('https:' + rawHref);
+      if (protoUrl) {
+        handleExternalOrSameOriginHttp(event, rawHref, protoUrl, targetAttr, isBlob);
+      }
+      return;
+    }
+
+    if (SCHEME_RE.test(rawHref)) {
+      var scheme = rawHref.slice(0, rawHref.indexOf(':') + 1).toLowerCase();
+      if (scheme === 'file:') {
+        event.preventDefault();
+        postBlocked(rawHref);
+        return;
+      }
+      if (scheme !== 'http:' && scheme !== 'https:') {
+        return;
+      }
+      var httpUrl = parseHttpUrl(rawHref);
+      if (httpUrl) {
+        handleExternalOrSameOriginHttp(event, rawHref, httpUrl, targetAttr, false);
+      }
+      return;
+    }
+
+    var externalBase = getExternalBaseUrl();
+    if (externalBase) {
+      try {
+        var resolvedExternal = new URL(rawHref, externalBase.href);
+        if (resolvedExternal.protocol === 'http:' || resolvedExternal.protocol === 'https:') {
+          if (targetAttr !== '_blank' && isPrimaryUnmodifiedClick(event)) {
+            event.preventDefault();
+            openExternalUrl(resolvedExternal.href);
+          }
+          return;
+        }
+      } catch (err) {}
+    }
+
+    event.preventDefault();
+    postBlocked(rawHref);
+  });
+
+  // Bubble-phase submit fallback so relative/same-origin/actionless <form> submissions are blocked
+  // on browsers without Navigation API and on target="_blank" forms while preserving SPA onSubmit
+  // handlers that call event.preventDefault() and in-document method="dialog" forms.
+  window.addEventListener('submit', function(event) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    var element = getTargetElement(event.target);
+    if (!element) {
+      return;
+    }
+    var form =
+      element.tagName && element.tagName.toUpperCase() === 'FORM'
+        ? element
+        : typeof element.closest === 'function'
+          ? element.closest('form')
+          : null;
+    if (!form || typeof form.getAttribute !== 'function') {
+      return;
+    }
+    var submitter = event.submitter;
+    var hasSubmitterMethod = Boolean(
+      submitter && typeof submitter.hasAttribute === 'function' && submitter.hasAttribute('formmethod')
+    );
+    var method = (
+      (hasSubmitterMethod ? submitter.getAttribute('formmethod') : form.getAttribute('method')) || ''
+    )
+      .trim()
+      .toLowerCase();
+    if (method === 'dialog') {
+      return;
+    }
+    var hasSubmitterAction = Boolean(
+      submitter && typeof submitter.hasAttribute === 'function' && submitter.hasAttribute('formaction')
+    );
+    var rawAction = (
+      (hasSubmitterAction ? submitter.getAttribute('formaction') : form.getAttribute('action')) || ''
+    ).trim();
+
+    if (PROTOCOL_RELATIVE_RE.test(rawAction)) {
+      var protoActionUrl = parseHttpUrl('https:' + rawAction);
+      if (protoActionUrl && isSameSandboxOriginHttpUrl(protoActionUrl)) {
+        event.preventDefault();
+        postBlocked(rawAction);
+      }
+      return;
+    }
+
+    if (SCHEME_RE.test(rawAction)) {
+      var actionScheme = rawAction.slice(0, rawAction.indexOf(':') + 1).toLowerCase();
+      if (actionScheme === 'file:') {
+        event.preventDefault();
+        postBlocked(rawAction);
+        return;
+      }
+      if (actionScheme !== 'http:' && actionScheme !== 'https:') {
+        return;
+      }
+      var httpActionUrl = parseHttpUrl(rawAction);
+      if (httpActionUrl && isSameSandboxOriginHttpUrl(httpActionUrl)) {
+        event.preventDefault();
+        postBlocked(rawAction);
+      }
+      return;
+    }
+
+    var externalBase = getExternalBaseUrl();
+    if (externalBase) {
+      try {
+        var resolvedAction = new URL(rawAction, externalBase.href);
+        if (
+          (resolvedAction.protocol === 'http:' || resolvedAction.protocol === 'https:') &&
+          !isSameSandboxOriginHttpUrl(resolvedAction)
+        ) {
+          return;
+        }
+      } catch (err) {}
+    }
+
+    event.preventDefault();
+    postBlocked(rawAction);
+  });
+
+  // Defense-in-depth for cross-document relative navigations that bypass click/submit (for example
+  // programmatic form.submit() or clicks whose propagation was stopped without preventDefault).
+  if (window.navigation && typeof window.navigation.addEventListener === 'function') {
+    window.navigation.addEventListener('navigate', function(event) {
+      if (
+        event.defaultPrevented ||
+        !event.cancelable ||
+        event.hashChange ||
+        event.downloadRequest ||
+        event.navigationType === 'reload'
+      ) {
+        return;
+      }
+      var dest = event.destination;
+      if (!dest || dest.sameDocument) {
+        return;
+      }
+      var destUrl = typeof dest.url === 'string' ? dest.url.trim() : '';
+      var isBlockedDest = false;
+      if (!destUrl || destUrl === 'about:blank' || destUrl === 'about:blank#blocked') {
+        isBlockedDest = true;
+      } else {
+        try {
+          var parsedDest = new URL(destUrl);
+          if (
+            parsedDest.protocol === 'file:' ||
+            ((parsedDest.protocol === 'http:' || parsedDest.protocol === 'https:') &&
+              isSameSandboxOriginHttpUrl(parsedDest)) ||
+            isCurrentBlobDocumentUrl(parsedDest)
+          ) {
+            isBlockedDest = true;
+          }
+        } catch (err) {
+          isBlockedDest = true;
+        }
+      }
+      if (!isBlockedDest) {
+        return;
+      }
+      event.preventDefault();
+      var sourceEl = event.sourceElement;
+      var reportedHref = '';
+      if (sourceEl && typeof sourceEl.getAttribute === 'function') {
+        reportedHref = (
+          sourceEl.getAttribute('formaction') ||
+          sourceEl.getAttribute('href') ||
+          sourceEl.getAttribute('action') ||
+          ''
+        ).trim();
+        if (!reportedHref && sourceEl.form && typeof sourceEl.form.getAttribute === 'function') {
+          reportedHref = (sourceEl.form.getAttribute('action') || '').trim();
+        }
+      }
+      if (
+        !reportedHref &&
+        destUrl &&
+        destUrl.charAt(0) !== ':' &&
+        destUrl.indexOf('blob:') !== 0 &&
+        destUrl !== 'about:blank' &&
+        destUrl !== 'about:blank#blocked'
+      ) {
+        reportedHref = destUrl;
+      }
+      postBlocked(reportedHref);
+    });
+  }
+})();</script>
+<script data-bard-client-injected="true" data-gemini-inline-edit="true">(function() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  document.addEventListener('input', function(event) {
+    var target = event.target;
+    if (
+      target &&
+      (target.isContentEditable === true ||
+        (typeof target.hasAttribute === 'function' && target.hasAttribute('contenteditable')))
+    ) {
+      if (!document.documentElement) {
+        return;
+      }
+      var clonedDoc = document.cloneNode(true);
+      var injectedScripts = clonedDoc.querySelectorAll('[data-bard-client-injected="true"]');
+      for (var i = 0; i < injectedScripts.length; i++) {
+        if (injectedScripts[i].parentNode) {
+          injectedScripts[i].parentNode.removeChild(injectedScripts[i]);
+        }
+      }
+      window.parent.postMessage(
+        {
+          type: 'inlineEdit',
+          html: '<!DOCTYPE html>\n' + clonedDoc.documentElement.outerHTML
+        },
+        '*'
+      );
+    }
+  });
+})();</script>
+<script data-bard-client-injected="true">(function() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') {
+    return;
+  }
+  var OVERLAY_SELECTOR =
+    'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [role="combobox"][aria-expanded="true"]';
+
+  function isVisibleOverlay(element) {
+    if (element.closest('[hidden], [aria-hidden="true"], [inert]')) {
+      return false;
+    }
+    if (window.getComputedStyle(element).visibility === 'hidden') {
+      return false;
+    }
+    for (var cur = element; cur; cur = cur.parentElement) {
+      if (window.getComputedStyle(cur).display === 'none') {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function hasOpenOverlay() {
+    var candidates = document.querySelectorAll(OVERLAY_SELECTOR);
+    for (var i = 0; i < candidates.length; i++) {
+      if (isVisibleOverlay(candidates[i])) {
+        return true;
+      }
+    }
+    try {
+      if (document.querySelector('[popover]:popover-open')) {
+        return true;
+      }
+    } catch (err) {}
+    return false;
+  }
+
+  function isNonEmptySearchInput(target) {
+    return Boolean(target) &&
+      target.tagName === 'INPUT' &&
+      typeof target.type === 'string' &&
+      target.type.toLowerCase() === 'search' &&
+      typeof target.value === 'string' &&
+      target.value.length > 0;
+  }
+
+  function hasTextSelection() {
+    var selection = typeof window.getSelection === 'function' ? window.getSelection() : null;
+    return Boolean(selection) && !selection.isCollapsed && String(selection.toString()).trim().length > 0;
+  }
+
+  function isPlainEscape(event) {
+    return event.key === 'Escape' &&
+      !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+      !event.isComposing && !event.repeat && event.keyCode !== 229;
+  }
+
+  var blockedOnCapture = false;
+  window.addEventListener('keydown', function(event) {
+    if (event.key === 'Escape') {
+      blockedOnCapture =
+        hasOpenOverlay() || isNonEmptySearchInput(event.target) || hasTextSelection();
+    }
+  }, { capture: true });
+
+  window.addEventListener('keydown', function(event) {
+    if (!isPlainEscape(event) || event.defaultPrevented || blockedOnCapture) {
+      return;
+    }
+    setTimeout(function() {
+      if (event.defaultPrevented) {
+        return;
+      }
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'escapeKey' }, '*');
+      }
+    }, 0);
+  });
+})();</script>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>ألوانٌ من اللغة العربیّة ۱ · نمونه اولیه تعاملی پایلوت</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css">
   <style>
     :root {
       --alvan-coral: #ff9aa2;
@@ -285,9 +947,9 @@
       max-width: 96vw !important;
     }
   </style>
-  <script id="alvan-baked-payload" type="application/json">{}</script>
-</head>
-<body class="min-h-screen flex flex-col overflow-x-hidden">
+  <script id="alvan-baked-payload" type="application/json">{"studentFinalMode":false,"protectionL1Enabled":true,"station0Texts":{"heroSubtitle":"اینجا قرار نیست لغت حفظ کنی یا قواعد سخت بخوانی؛ اینجا مثل یک کارآگاه تیزهوش، فقط عطر قصد را شکار می‌کنی!","zooStory":"آقای قصدی و آقای لفظی سرگرم تماشای شیرها و میمون‌ها در باغ‌وحش بودند که نزدیک یک چاه بزرگ سرگشاده شدند! ناگهان مسئول باغ‌وحش با دست‌هایش علامت ایست داد و فریاد زد:","zooShout":"«هِی! قِفْ، قِفْ، لا تَتَحَرَّكْ!»","zooMoral":"آقای قصدی فوری ایستاد، اما آقای لفظی شروع کرد به ور رفتن با کلمه‌ها و یک‌راست افتاد توی چاه! هر جمله عربی مثل یک شاخه گل مریم است؛ فقط عطرش را ببو و گلبرگ‌هایش را پرپر نکن:","goldenMotto":"«فقط در پی بوییدن قصد باش، هرگز به الفاظ توجه نکن!»","openingAnimIntro":"قبل از شروع درس اول، اول انیمیشن افتتاحیه «راز کلید طلایی» (ماجرای آقای قصدی و آقای لفظی، گل مریم و دو راز موفقیت) را تماشا کن و بعد به مکث تعاملی پایین پاسخ بده!","coinIntro":"در ألوان، جمله‌ها را مثل سکه یکپارچه، محکم و با حس واقعی داستان می‌گوییم؛ نه مثل خمیر کش‌آمده و بریده‌بریده! به دو اجرای کوتاه زیر دقت کن:","anthemIntro":"حالا قبل از اینکه قفل داستان اول را با کلید طلایی باز کنیم، بیا با هم سرود آغاز سفرمان را بخوانیم و از خدا بخواهیم در این راه همراه ما باشد!"},"station1Texts":{"videoIntro":"پیش از اینکه وارد ۸ پنل داستان شویم، اول یک بار انیمیشن کامل ماجرای سعدون و نوری را بی‌وقفه و بدون متن تماشا کن تا عطر کل داستان را یکجا بگیری!"},"panels":[{"title":"پنل ۱: خروج شادمانه سعدون از خانه","persianContext":"روزی از روزها سعدونِ مهربان از خانه‌اش بیرون آمد و خوشحال و آوازخوان شروع کرد به راه رفتن و نگاه کردن به این‌طرف و آن‌طرف...","arabic":"في یَومٍ مِنَ الأیّامِ خَرَجَ سَعدونُ مِن بَیتِهِ وَبَدَأَ یَمشي وَیَنظُرُ إلى هُنا وَهُناکَ وَیَقولُ: «أنا سَعدون! أنا سَعدون! دي دون دون دون!»"},{"title":"پنل ۲: توقف ناگهانی جلوی مغازه نوری","persianContext":"همان‌طور که داشت با خوشحالی راه می‌رفت، ناگهان به مغازه دوستش نوری رسید و سر جایش ایستاد؛ چون یک چیز خیلی عجیب دید!","arabic":"وَبَینَما کانَ یَمشي وَیَنظُرُ إلى هُنا وَهُناکَ إذ وَصَلَ إلى دُکّانِ صَدیقِهِ نوري فَوَقَفَ لِأنَّهُ رَأی شَیئاً عَجیباً!"},{"title":"پنل ۳: نوری با خوشحالی حرف می‌زند","persianContext":"نوری پشت میزش در مغازه نشسته بود و با لبخند و حرکت دست داشت با هیجان صحبت می‌کرد...","arabic":"نوري جالِسٌ في دُکّانِهِ یَتَکَلَّمُ فَرِحاً مَسروراً!"},{"title":"پنل ۴: هیچ‌کس توی مغازه نیست!","persianContext":"سعدون خوب دقت کرد و داخل مغازه را گشت، اما جز نوری هیچ‌کس دیگری توی مغازه نبود!","arabic":"رَأی أنَّ صَدیقَهُ نوري جالِسٌ في دُکّانِهِ یَتَکَلَّمُ، فَنَظَرَ فَلَم یَرَ في الدُّکّانِ أحَداً!"},{"title":"پنل ۵: حدس نگران‌کننده سعدون","persianContext":"سعدون دست زیر چانه گذاشت و با خودش گفت: عجیب است! نوری دارد با یک شخص نامرئی حرف می‌زند؛ گمان کنم مریض شده!","arabic":"عَجیب! نوري یَتَکَلَّمُ مَعَ شَخصٍ غَیرِ مَوجود! أظُنُّ أنَّهُ مَریض!"},{"title":"پنل ۶: راه رفتن و فکر کردن برای کمک","persianContext":"سعدونِ مهربان نمی‌توانست دوستش را رها کند؛ شروع کرد به راه رفتن و با اضطراب فکر کردن که چه کاری از دستش برمی‌آید...","arabic":"فَبَدَأَ یَمشي وَیُفَکِّرُ: «ماذا أستَطیعُ أن أفعَلَ لَهُ؟! ماذا أستَطیعُ أن أفعَلَ لَهُ؟!»"},{"title":"پنل ۷: یادآوری ناگهانی دکتر حمدان!","persianContext":"ناگهان مثل روشن شدن یک لامپ در ذهنش، یاد دوست پزشکش افتاد و با هیجان فریاد زد: آها! دکتر حمدان!","arabic":"وَفَجاةً تَذَکَّرَ الطَّبیبَ حَمدان! «آها!! الطَّبیبُ حَمدان!»"},{"title":"پنل ۸: دویدن با تمام سرعت به سوی مطب","persianContext":"سعدون با تمام سرعت شروع کرد به دویدن به سمت مطب دکتر حمدان! به آدم‌ها، گربه و سگ توی پیاده‌رو هم خوب دقت کن...","arabic":"فَبَدَأَ یَجري بِسُرعَةٍ إلى الطَّبیبِ حَمدان!"}],"hal":[{"q":"هَل یَمشي سَعدونُ وَیَنظُرُ إلى هُنا وَهُناکَ مُتَعَجِّباً؟","recast":"لا! یَمشي سَعدونُ وَیَنظُرُ إلى هُنا وَهُناکَ مَسروراً!"},{"q":"هَل یَمشي سَعدونُ وَیَنظُرُ إلى هُنا وَهُناکَ مَسروراً؟","recast":"أحسَنتَ! نَعَم، یَمشي سَعدونُ مَسروراً!"},{"q":"هَل یَنظُرُ سَعدونُ إلى نوري مَسروراً؟","recast":"لا! یَنظُرُ سَعدونُ إلى نوري مُتَعَجِّباً!"},{"q":"هَل یَنظُرُ سَعدونُ إلى نوري مُتَعَجِّباً؟","recast":"عالی! نَعَم، یَنظُرُ إلى نوري مُتَعَجِّباً!"},{"q":"هَل یَتَکَلَّمُ نوري خائِفاً (با ترس)؟","recast":"لا! یَتَکَلَّمُ نوري فَرِحاً مَسروراً!"},{"q":"هَل یَتَکَلَّمُ نوري فَرِحاً مَسروراً؟","recast":"آفرین! نَعَم، یَتَکَلَّمُ نوري فَرِحاً مَسروراً!"},{"q":"هَل یَتَکَلَّمُ نوري مُتَعَجِّباً؟","recast":"لا! نوري یَتَکَلَّمُ فَرِحاً مَسروراً!"},{"q":"هَل یَنظُرُ الکَلبُ إلى الوَلَدِ؟","recast":"لا! الکَلبُ یَنظُرُ إلى سَعدون!"},{"q":"هَل یُشیرُ الوَلَدُ إلى الکَلبِ (اشاره می‌کند)؟","recast":"لا! الوَلَدُ یُشیرُ إلى سَعدون!"},{"q":"هَل یُشیرُ الوَلَدُ إلى سَعدون؟","recast":"دقیقاً! نَعَم، الوَلَدُ یُشیرُ إلى سَعدون!"}],"madha":[{"q":"ماذا یَفعَلُ سَعدون؟"},{"q":"ماذا یَفعَلُ نوري؟"},{"q":"ماذا یَفعَلُ سَعدون؟"},{"q":"ماذا یَفعَلُ القِطُّ؟ (به گربه نگاه کن)"},{"q":"ماذا یَفعَلُ الوالِدُ؟ (به پدر نگاه کن)"},{"q":"ماذا یَفعَلُ الوَلَدُ؟ (به پسر نگاه کن)"},{"q":"ماذا یَفعَلُ سَعدون؟"},{"q":"ماذا یَفعَلُ الوالِدُ؟ (کامل‌تر بگو!)"}],"faqat":[{"arabic":"بَینَما کانَ سَعدونُ یَمشي وَیَنظُرُ إلى هُنا وَهُناکَ فَرِحاً مَسروراً إذ وَصَلَ إلى دُکّانِ صَدیقِهِ نوري.","samples":["سعدون داشت شاد و خوشحال راه می‌رفت و اطراف را نگاه می‌کرد که یهو رسید به مغازه دوستش نوری.","همان‌طور که سعدون خوشحال داشت قدم می‌زد، به مغازه نوری رسید."]},{"arabic":"بَینَما کانَ سَعدونُ یُفَکِّرُ ماذا یَستَطیعُ أن یَفعَلَ لِصَدیقِهِ نوري إذ تَذَکَّرَ أنَّ الطَّبیبَ حَمدان یَستَطیعُ أن یُعالِجَهُ.","samples":["سعدون داشت فکر می‌کرد برای دوستش نوری چه کار می‌تواند بکند که ناگهان یادش افتاد دکتر حمدان می‌تواند او را درمان کند.","توی فکر کمک به نوری بود که یهو یاد دکتر حمدان افتاد."]}],"atr":[{"flower":"لَمّا عَرَفَ سَعیدٌ أنَّ الحَلیبَ الَّذي یَشرَبُ مِنهُ مَسمومٌ، چنان ترسید که نگو!","samples":["سعید وقتی فهمید شیری که دارد می‌خورد مسموم است، حسابی ترسید!","تا فهمید آن شیر سمی است، وحشت کرد!"]},{"flower":"لَمّا عَرَفَ سائِقُ القِطارِ (راننده قطار) أنَّ النَّفَقَ الَّذي سَیَصِلُ إلَیهِ مَسدودٌ، چنان ترسید که نگو!","samples":["راننده قطار وقتی فهمید تونلی که دارد به آن می‌رسد بسته است، خیلی ترسید!","فهمید تونل جلویی ریزش کرده و بند آمده، وحشت کرد!"]},{"flower":"لَمّا عَرَفَ مَسعودٌ أنَّ وَلَدَهُ یَستَطیعُ أن یَمشِيَ، چنان خوشحال شد که نگو!","samples":["مسعود وقتی فهمید پسرش می‌تواند راه برود، از خوشحالی در پوستش نمی‌گنجید!","فهمید بچه‌اش توان راه رفتن دارد و خیلی خوشحال شد!"]},{"flower":"لَمّا عَرَفَ تاکاشي أنَّ وَلَدَهُ یَستَطیعُ أن یَتَکَلَّمَ، چنان خوشحال شد که نگو!","samples":["تاکاشی وقتی فهمید پسرش می‌تواند حرف بزند، فوق‌العاده خوشحال شد!","وقتی فهمید بچه‌اش به حرف آمده، کلی ذوق کرد!"]},{"flower":"کانَ سائِقُ القِطارِ یَشرَبُ القَهوَةَ فَرِحاً مَسروراً وَیَنظُرُ إلى الأمامِ (جلو) إذ رَأی أنَّ النَّفَقَ الَّذي سَیَصِلُ إلَیهِ مَسدودٌ!","samples":["راننده قطار داشت با خوشحالی قهوه می‌خورد و جلو را نگاه می‌کرد که یهو دید تونل جلویی مسدود است!"]}],"stCustomAnswers":{"1":null,"2":null,"3":null},"warmupSub1Quizzes":[],"sadaNeveshte":["في یَومٍ مِنَ الأیّامِ خَرَجَ سَعدونُ مِن بَیتِهِ فَرِحاً مَسروراً وَبَدَأَ یَمشي وَیَنظُرُ إلى هُنا وَهُناکَ وَیَقولُ: «أنا سَعدون! أنا سَعدون!»","در همین اثناء، بَینَما کانَ یَمشي وَیَنظُرُ إلى هُنا وَهُناکَ إذ وَصَلَ إلى دُکّانِ صَدیقِهِ نوري فَوَقَفَ!","میدونید چی دید؟ رَأی شَیئاً عَجیباً! رَأی أنَّ صَدیقَهُ نوري جالِسٌ في دُکّانِهِ یَتَکَلَّمُ، وَلکِن مَعَ أيِّ شَخصٍ کانَ یَتَکَلَّمُ؟!","فَنَظَرَ فَلَم یَرَ في الدُّکّانِ أحَداً! فَقالَ في نَفسِهِ: «عَجیب! نوري یَتَکَلَّمُ مَعَ شَخصٍ غَیرِ مَوجود؟! أظُنُّ أنَّهُ مَریض!»","فَبَدَأَ یَمشي وَیُفَکِّرُ... (سعدون:) «ماذا أستَطیعُ أن أفعَلَ لَهُ؟! ماذا أستَطیعُ أن أفعَلَ لَهُ؟!»","وَفَجاةً تَذَکَّرَ الطَّبیبَ حَمدان، (سعدون:) «آها! الطَّبیبُ حَمدان!» فَبَدَأَ یَجري بِسُرعَةٍ إلى الطَّبیبِ حَمدان!"],"cmsTextEdits":{},"cmsDeleted":{},"cmsImageEdits":{},"s0VideoExternalSrcs":{},"warmupSubVideoExternalSrcs":{},"warmupVideoExternalSrc":null,"storyVideoExternalSrc":null,"faqatMcqVideoExternalSrc":null,"panelVideoExternalSrcs":{},"atrVideoExternalSrcs":{},"audioDataUrls":{}}</script>
+<style>*, ::before, ::after{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }::backdrop{--tw-border-spacing-x:0;--tw-border-spacing-y:0;--tw-translate-x:0;--tw-translate-y:0;--tw-rotate:0;--tw-skew-x:0;--tw-skew-y:0;--tw-scale-x:1;--tw-scale-y:1;--tw-pan-x: ;--tw-pan-y: ;--tw-pinch-zoom: ;--tw-scroll-snap-strictness:proximity;--tw-gradient-from-position: ;--tw-gradient-via-position: ;--tw-gradient-to-position: ;--tw-ordinal: ;--tw-slashed-zero: ;--tw-numeric-figure: ;--tw-numeric-spacing: ;--tw-numeric-fraction: ;--tw-ring-inset: ;--tw-ring-offset-width:0px;--tw-ring-offset-color:#fff;--tw-ring-color:rgb(59 130 246 / 0.5);--tw-ring-offset-shadow:0 0 #0000;--tw-ring-shadow:0 0 #0000;--tw-shadow:0 0 #0000;--tw-shadow-colored:0 0 #0000;--tw-blur: ;--tw-brightness: ;--tw-contrast: ;--tw-grayscale: ;--tw-hue-rotate: ;--tw-invert: ;--tw-saturate: ;--tw-sepia: ;--tw-drop-shadow: ;--tw-backdrop-blur: ;--tw-backdrop-brightness: ;--tw-backdrop-contrast: ;--tw-backdrop-grayscale: ;--tw-backdrop-hue-rotate: ;--tw-backdrop-invert: ;--tw-backdrop-opacity: ;--tw-backdrop-saturate: ;--tw-backdrop-sepia: ;--tw-contain-size: ;--tw-contain-layout: ;--tw-contain-paint: ;--tw-contain-style: }/* ! tailwindcss v3.4.17 | MIT License | https://tailwindcss.com */*,::after,::before{box-sizing:border-box;border-width:0;border-style:solid;border-color:#e5e7eb}::after,::before{--tw-content:''}:host,html{line-height:1.5;-webkit-text-size-adjust:100%;-moz-tab-size:4;tab-size:4;font-family:ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";font-feature-settings:normal;font-variation-settings:normal;-webkit-tap-highlight-color:transparent}body{margin:0;line-height:inherit}hr{height:0;color:inherit;border-top-width:1px}abbr:where([title]){-webkit-text-decoration:underline dotted;text-decoration:underline dotted}h1,h2,h3,h4,h5,h6{font-size:inherit;font-weight:inherit}a{color:inherit;text-decoration:inherit}b,strong{font-weight:bolder}code,kbd,pre,samp{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;font-feature-settings:normal;font-variation-settings:normal;font-size:1em}small{font-size:80%}sub,sup{font-size:75%;line-height:0;position:relative;vertical-align:baseline}sub{bottom:-.25em}sup{top:-.5em}table{text-indent:0;border-color:inherit;border-collapse:collapse}button,input,optgroup,select,textarea{font-family:inherit;font-feature-settings:inherit;font-variation-settings:inherit;font-size:100%;font-weight:inherit;line-height:inherit;letter-spacing:inherit;color:inherit;margin:0;padding:0}button,select{text-transform:none}button,input:where([type=button]),input:where([type=reset]),input:where([type=submit]){-webkit-appearance:button;background-color:transparent;background-image:none}:-moz-focusring{outline:auto}:-moz-ui-invalid{box-shadow:none}progress{vertical-align:baseline}::-webkit-inner-spin-button,::-webkit-outer-spin-button{height:auto}[type=search]{-webkit-appearance:textfield;outline-offset:-2px}::-webkit-search-decoration{-webkit-appearance:none}::-webkit-file-upload-button{-webkit-appearance:button;font:inherit}summary{display:list-item}blockquote,dd,dl,figure,h1,h2,h3,h4,h5,h6,hr,p,pre{margin:0}fieldset{margin:0;padding:0}legend{padding:0}menu,ol,ul{list-style:none;margin:0;padding:0}dialog{padding:0}textarea{resize:vertical}input::placeholder,textarea::placeholder{opacity:1;color:#9ca3af}[role=button],button{cursor:pointer}:disabled{cursor:default}audio,canvas,embed,iframe,img,object,svg,video{display:block;vertical-align:middle}img,video{max-width:100%;height:auto}[hidden]:where(:not([hidden=until-found])){display:none}.fixed{position:fixed}.sticky{position:sticky}.inset-0{inset:0px}.bottom-20{bottom:5rem}.bottom-4{bottom:1rem}.bottom-5{bottom:1.25rem}.left-1\/2{left:50%}.left-3{left:0.75rem}.left-4{left:1rem}.top-0{top:0px}.z-30{z-index:30}.z-40{z-index:40}.z-50{z-index:50}.z-\[90\]{z-index:90}.mx-auto{margin-left:auto;margin-right:auto}.mb-1{margin-bottom:0.25rem}.mb-2{margin-bottom:0.5rem}.mb-3{margin-bottom:0.75rem}.mb-4{margin-bottom:1rem}.mt-0\.5{margin-top:0.125rem}.mt-2{margin-top:0.5rem}.mt-4{margin-top:1rem}.mb-1\.5{margin-bottom:0.375rem}.block{display:block}.inline-block{display:inline-block}.flex{display:flex}.inline-flex{display:inline-flex}.grid{display:grid}.hidden{display:none}.h-2{height:0.5rem}.h-3\.5{height:0.875rem}.h-4{height:1rem}.h-8{height:2rem}.h-9{height:2.25rem}.h-12{height:3rem}.h-full{height:100%}.max-h-60{max-height:15rem}.max-h-\[230px\]{max-height:230px}.max-h-\[260px\]{max-height:260px}.max-h-\[76vh\]{max-height:76vh}.max-h-\[88vh\]{max-height:88vh}.max-h-\[92vh\]{max-height:92vh}.min-h-\[200px\]{min-height:200px}.min-h-\[210px\]{min-height:210px}.min-h-screen{min-height:100vh}.w-2{width:0.5rem}.w-3\.5{width:0.875rem}.w-4{width:1rem}.w-8{width:2rem}.w-9{width:2.25rem}.w-\[calc\(100vw-24px\)\]{width:calc(100vw - 24px)}.w-full{width:100%}.w-12{width:3rem}.min-w-0{min-width:0px}.min-w-max{min-width:max-content}.max-w-5xl{max-width:64rem}.max-w-full{max-width:100%}.max-w-lg{max-width:32rem}.max-w-md{max-width:28rem}.max-w-sm{max-width:24rem}.max-w-xl{max-width:36rem}.flex-1{flex:1 1 0%}.shrink-0{flex-shrink:0}.-translate-x-1\/2{--tw-translate-x:-50%;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.scale-\[1\.01\]{--tw-scale-x:1.01;--tw-scale-y:1.01;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.transform{transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}@keyframes pulse{50%{opacity:.5}}.animate-pulse{animation:pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite}.cursor-pointer{cursor:pointer}.cursor-not-allowed{cursor:not-allowed}.grid-cols-1{grid-template-columns:repeat(1, minmax(0, 1fr))}.grid-cols-7{grid-template-columns:repeat(7, minmax(0, 1fr))}.grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.flex-col{flex-direction:column}.flex-wrap{flex-wrap:wrap}.items-start{align-items:flex-start}.items-center{align-items:center}.justify-center{justify-content:center}.justify-between{justify-content:space-between}.gap-1{gap:0.25rem}.gap-1\.5{gap:0.375rem}.gap-2{gap:0.5rem}.gap-2\.5{gap:0.625rem}.gap-3{gap:0.75rem}.space-y-1 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.25rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.25rem * var(--tw-space-y-reverse))}.space-y-1\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.375rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.375rem * var(--tw-space-y-reverse))}.space-y-2 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.5rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.5rem * var(--tw-space-y-reverse))}.space-y-2\.5 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.625rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.625rem * var(--tw-space-y-reverse))}.space-y-3 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(0.75rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(0.75rem * var(--tw-space-y-reverse))}.space-y-4 > :not([hidden]) ~ :not([hidden]){--tw-space-y-reverse:0;margin-top:calc(1rem * calc(1 - var(--tw-space-y-reverse)));margin-bottom:calc(1rem * var(--tw-space-y-reverse))}.overflow-hidden{overflow:hidden}.overflow-x-auto{overflow-x:auto}.overflow-y-auto{overflow-y:auto}.overflow-x-hidden{overflow-x:hidden}.truncate{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.whitespace-nowrap{white-space:nowrap}.rounded{border-radius:0.25rem}.rounded-2xl{border-radius:1rem}.rounded-3xl{border-radius:1.5rem}.rounded-full{border-radius:9999px}.rounded-lg{border-radius:0.5rem}.rounded-xl{border-radius:0.75rem}.border{border-width:1px}.border-2{border-width:2px}.border-b{border-bottom-width:1px}.border-r{border-right-width:1px}.border-t{border-top-width:1px}.border-dashed{border-style:dashed}.border-\[\#c7ceff\]{--tw-border-opacity:1;border-color:rgb(199 206 255 / var(--tw-border-opacity, 1))}.border-amber-200{--tw-border-opacity:1;border-color:rgb(253 230 138 / var(--tw-border-opacity, 1))}.border-amber-300{--tw-border-opacity:1;border-color:rgb(252 211 77 / var(--tw-border-opacity, 1))}.border-amber-300\/40{border-color:rgb(252 211 77 / 0.4)}.border-amber-300\/80{border-color:rgb(252 211 77 / 0.8)}.border-emerald-200{--tw-border-opacity:1;border-color:rgb(167 243 208 / var(--tw-border-opacity, 1))}.border-emerald-300\/40{border-color:rgb(110 231 183 / 0.4)}.border-slate-100{--tw-border-opacity:1;border-color:rgb(241 245 249 / var(--tw-border-opacity, 1))}.border-slate-200{--tw-border-opacity:1;border-color:rgb(226 232 240 / var(--tw-border-opacity, 1))}.border-teal-100{--tw-border-opacity:1;border-color:rgb(204 251 241 / var(--tw-border-opacity, 1))}.border-teal-200{--tw-border-opacity:1;border-color:rgb(153 246 228 / var(--tw-border-opacity, 1))}.border-white\/70{border-color:rgb(255 255 255 / 0.7)}.border-white\/80{border-color:rgb(255 255 255 / 0.8)}.border-\[\#145369\]{--tw-border-opacity:1;border-color:rgb(20 83 105 / var(--tw-border-opacity, 1))}.border-amber-400{--tw-border-opacity:1;border-color:rgb(251 191 36 / var(--tw-border-opacity, 1))}.border-slate-200\/60{border-color:rgb(226 232 240 / 0.6)}.border-white\/30{border-color:rgb(255 255 255 / 0.3)}.bg-\[\#145369\]{--tw-bg-opacity:1;background-color:rgb(20 83 105 / var(--tw-bg-opacity, 1))}.bg-\[\#5e548e\]{--tw-bg-opacity:1;background-color:rgb(94 84 142 / var(--tw-bg-opacity, 1))}.bg-\[\#f2f7f9\]{--tw-bg-opacity:1;background-color:rgb(242 247 249 / var(--tw-bg-opacity, 1))}.bg-\[\#f7f3c7\]{--tw-bg-opacity:1;background-color:rgb(247 243 199 / var(--tw-bg-opacity, 1))}.bg-\[\#f7fafb\]{--tw-bg-opacity:1;background-color:rgb(247 250 251 / var(--tw-bg-opacity, 1))}.bg-\[\#ff9aa2\]{--tw-bg-opacity:1;background-color:rgb(255 154 162 / var(--tw-bg-opacity, 1))}.bg-amber-100{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.bg-amber-400{--tw-bg-opacity:1;background-color:rgb(251 191 36 / var(--tw-bg-opacity, 1))}.bg-amber-50{--tw-bg-opacity:1;background-color:rgb(255 251 235 / var(--tw-bg-opacity, 1))}.bg-amber-50\/95{background-color:rgb(255 251 235 / 0.95)}.bg-emerald-400{--tw-bg-opacity:1;background-color:rgb(52 211 153 / var(--tw-bg-opacity, 1))}.bg-emerald-400\/25{background-color:rgb(52 211 153 / 0.25)}.bg-emerald-50{--tw-bg-opacity:1;background-color:rgb(236 253 245 / var(--tw-bg-opacity, 1))}.bg-emerald-600{--tw-bg-opacity:1;background-color:rgb(5 150 105 / var(--tw-bg-opacity, 1))}.bg-rose-50{--tw-bg-opacity:1;background-color:rgb(255 241 242 / var(--tw-bg-opacity, 1))}.bg-slate-100{--tw-bg-opacity:1;background-color:rgb(241 245 249 / var(--tw-bg-opacity, 1))}.bg-slate-50{--tw-bg-opacity:1;background-color:rgb(248 250 252 / var(--tw-bg-opacity, 1))}.bg-slate-900\/60{background-color:rgb(15 23 42 / 0.6)}.bg-slate-900\/65{background-color:rgb(15 23 42 / 0.65)}.bg-slate-950\/75{background-color:rgb(2 6 23 / 0.75)}.bg-white{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.bg-white\/15{background-color:rgb(255 255 255 / 0.15)}.bg-white\/70{background-color:rgb(255 255 255 / 0.7)}.bg-white\/95{background-color:rgb(255 255 255 / 0.95)}.bg-amber-400\/25{background-color:rgb(251 191 36 / 0.25)}.bg-amber-50\/40{background-color:rgb(255 251 235 / 0.4)}.bg-amber-50\/70{background-color:rgb(255 251 235 / 0.7)}.bg-slate-200{--tw-bg-opacity:1;background-color:rgb(226 232 240 / var(--tw-bg-opacity, 1))}.bg-slate-300{--tw-bg-opacity:1;background-color:rgb(203 213 225 / var(--tw-bg-opacity, 1))}.bg-teal-50{--tw-bg-opacity:1;background-color:rgb(240 253 250 / var(--tw-bg-opacity, 1))}.bg-white\/5{background-color:rgb(255 255 255 / 0.05)}.bg-white\/55{background-color:rgb(255 255 255 / 0.55)}.bg-white\/60{background-color:rgb(255 255 255 / 0.6)}.bg-gradient-to-l{background-image:linear-gradient(to left, var(--tw-gradient-stops))}.from-\[\#145369\]{--tw-gradient-from:#145369 var(--tw-gradient-from-position);--tw-gradient-to:rgb(20 83 105 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.from-amber-400{--tw-gradient-from:#fbbf24 var(--tw-gradient-from-position);--tw-gradient-to:rgb(251 191 36 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.to-\[\#1e6f8c\]{--tw-gradient-to:#1e6f8c var(--tw-gradient-to-position)}.to-\[\#145369\]{--tw-gradient-to:#145369 var(--tw-gradient-to-position)}.p-2\.5{padding:0.625rem}.p-3{padding:0.75rem}.p-3\.5{padding:0.875rem}.p-4{padding:1rem}.p-5{padding:1.25rem}.p-6{padding:1.5rem}.px-1{padding-left:0.25rem;padding-right:0.25rem}.px-1\.5{padding-left:0.375rem;padding-right:0.375rem}.px-2{padding-left:0.5rem;padding-right:0.5rem}.px-2\.5{padding-left:0.625rem;padding-right:0.625rem}.px-3{padding-left:0.75rem;padding-right:0.75rem}.px-3\.5{padding-left:0.875rem;padding-right:0.875rem}.px-4{padding-left:1rem;padding-right:1rem}.py-0\.5{padding-top:0.125rem;padding-bottom:0.125rem}.py-1{padding-top:0.25rem;padding-bottom:0.25rem}.py-1\.5{padding-top:0.375rem;padding-bottom:0.375rem}.py-2{padding-top:0.5rem;padding-bottom:0.5rem}.py-2\.5{padding-top:0.625rem;padding-bottom:0.625rem}.py-3{padding-top:0.75rem;padding-bottom:0.75rem}.py-4{padding-top:1rem;padding-bottom:1rem}.py-7{padding-top:1.75rem;padding-bottom:1.75rem}.pb-16{padding-bottom:4rem}.pr-2{padding-right:0.5rem}.pt-1{padding-top:0.25rem}.pt-3{padding-top:0.75rem}.pb-4{padding-bottom:1rem}.text-center{text-align:center}.font-mono{font-family:ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace}.text-3xl{font-size:1.875rem;line-height:2.25rem}.text-\[10px\]{font-size:10px}.text-\[11px\]{font-size:11px}.text-base{font-size:1rem;line-height:1.5rem}.text-lg{font-size:1.125rem;line-height:1.75rem}.text-sm{font-size:0.875rem;line-height:1.25rem}.text-xs{font-size:0.75rem;line-height:1rem}.text-2xl{font-size:1.5rem;line-height:2rem}.text-xl{font-size:1.25rem;line-height:1.75rem}.font-bold{font-weight:700}.font-extrabold{font-weight:800}.font-semibold{font-weight:600}.leading-relaxed{line-height:1.625}.leading-tight{line-height:1.25}.text-\[\#145369\]{--tw-text-opacity:1;color:rgb(20 83 105 / var(--tw-text-opacity, 1))}.text-\[\#362e4d\]{--tw-text-opacity:1;color:rgb(54 46 77 / var(--tw-text-opacity, 1))}.text-\[\#4c436b\]{--tw-text-opacity:1;color:rgb(76 67 107 / var(--tw-text-opacity, 1))}.text-amber-800{--tw-text-opacity:1;color:rgb(146 64 14 / var(--tw-text-opacity, 1))}.text-amber-900{--tw-text-opacity:1;color:rgb(120 53 15 / var(--tw-text-opacity, 1))}.text-amber-950{--tw-text-opacity:1;color:rgb(69 26 3 / var(--tw-text-opacity, 1))}.text-emerald-100{--tw-text-opacity:1;color:rgb(209 250 229 / var(--tw-text-opacity, 1))}.text-emerald-800{--tw-text-opacity:1;color:rgb(6 95 70 / var(--tw-text-opacity, 1))}.text-rose-700{--tw-text-opacity:1;color:rgb(190 18 60 / var(--tw-text-opacity, 1))}.text-slate-500{--tw-text-opacity:1;color:rgb(100 116 139 / var(--tw-text-opacity, 1))}.text-slate-600{--tw-text-opacity:1;color:rgb(71 85 105 / var(--tw-text-opacity, 1))}.text-slate-700{--tw-text-opacity:1;color:rgb(51 65 85 / var(--tw-text-opacity, 1))}.text-slate-800{--tw-text-opacity:1;color:rgb(30 41 59 / var(--tw-text-opacity, 1))}.text-teal-100{--tw-text-opacity:1;color:rgb(204 251 241 / var(--tw-text-opacity, 1))}.text-white{--tw-text-opacity:1;color:rgb(255 255 255 / var(--tw-text-opacity, 1))}.text-\[\#8a82a6\]{--tw-text-opacity:1;color:rgb(138 130 166 / var(--tw-text-opacity, 1))}.text-amber-700{--tw-text-opacity:1;color:rgb(180 83 9 / var(--tw-text-opacity, 1))}.text-slate-400{--tw-text-opacity:1;color:rgb(148 163 184 / var(--tw-text-opacity, 1))}.text-teal-200\/50{color:rgb(153 246 228 / 0.5)}.accent-\[\#145369\]{accent-color:#145369}.accent-\[\#5e548e\]{accent-color:#5e548e}.opacity-45{opacity:0.45}.shadow{--tw-shadow:0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 1px 3px 0 var(--tw-shadow-color), 0 1px 2px -1px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-2xl{--tw-shadow:0 25px 50px -12px rgb(0 0 0 / 0.25);--tw-shadow-colored:0 25px 50px -12px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-lg{--tw-shadow:0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 10px 15px -3px var(--tw-shadow-color), 0 4px 6px -4px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-md{--tw-shadow:0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 4px 6px -1px var(--tw-shadow-color), 0 2px 4px -2px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-sm{--tw-shadow:0 1px 2px 0 rgb(0 0 0 / 0.05);--tw-shadow-colored:0 1px 2px 0 var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.shadow-xl{--tw-shadow:0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1);--tw-shadow-colored:0 20px 25px -5px var(--tw-shadow-color), 0 8px 10px -6px var(--tw-shadow-color);box-shadow:var(--tw-ring-offset-shadow, 0 0 #0000), var(--tw-ring-shadow, 0 0 #0000), var(--tw-shadow)}.ring-2{--tw-ring-offset-shadow:var(--tw-ring-inset) 0 0 0 var(--tw-ring-offset-width) var(--tw-ring-offset-color);--tw-ring-shadow:var(--tw-ring-inset) 0 0 0 calc(2px + var(--tw-ring-offset-width)) var(--tw-ring-color);box-shadow:var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow, 0 0 #0000)}.ring-amber-300\/70{--tw-ring-color:rgb(252 211 77 / 0.7)}.backdrop-blur-xl{--tw-backdrop-blur:blur(24px);-webkit-backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia);backdrop-filter:var(--tw-backdrop-blur) var(--tw-backdrop-brightness) var(--tw-backdrop-contrast) var(--tw-backdrop-grayscale) var(--tw-backdrop-hue-rotate) var(--tw-backdrop-invert) var(--tw-backdrop-opacity) var(--tw-backdrop-saturate) var(--tw-backdrop-sepia)}.transition{transition-property:color, background-color, border-color, fill, stroke, opacity, box-shadow, transform, filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter;transition-property:color, background-color, border-color, text-decoration-color, fill, stroke, opacity, box-shadow, transform, filter, backdrop-filter, -webkit-text-decoration-color, -webkit-backdrop-filter;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-transform{transition-property:transform;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.transition-all{transition-property:all;transition-timing-function:cubic-bezier(0.4, 0, 0.2, 1);transition-duration:150ms}.duration-150{transition-duration:150ms}.duration-300{transition-duration:300ms}.hover\:scale-105:hover{--tw-scale-x:1.05;--tw-scale-y:1.05;transform:translate(var(--tw-translate-x), var(--tw-translate-y)) rotate(var(--tw-rotate)) skewX(var(--tw-skew-x)) skewY(var(--tw-skew-y)) scaleX(var(--tw-scale-x)) scaleY(var(--tw-scale-y))}.hover\:bg-\[\#1e6f8c\]:hover{--tw-bg-opacity:1;background-color:rgb(30 111 140 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#4b4276\]:hover{--tw-bg-opacity:1;background-color:rgb(75 66 118 / var(--tw-bg-opacity, 1))}.hover\:bg-\[\#ffdac1\]:hover{--tw-bg-opacity:1;background-color:rgb(255 218 193 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-100:hover{--tw-bg-opacity:1;background-color:rgb(254 243 199 / var(--tw-bg-opacity, 1))}.hover\:bg-amber-300:hover{--tw-bg-opacity:1;background-color:rgb(252 211 77 / var(--tw-bg-opacity, 1))}.hover\:bg-emerald-700:hover{--tw-bg-opacity:1;background-color:rgb(4 120 87 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-100:hover{--tw-bg-opacity:1;background-color:rgb(255 228 230 / var(--tw-bg-opacity, 1))}.hover\:bg-rose-500\/80:hover{background-color:rgb(244 63 94 / 0.8)}.hover\:bg-slate-200:hover{--tw-bg-opacity:1;background-color:rgb(226 232 240 / var(--tw-bg-opacity, 1))}.hover\:bg-teal-50:hover{--tw-bg-opacity:1;background-color:rgb(240 253 250 / var(--tw-bg-opacity, 1))}.hover\:bg-white:hover{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.hover\:bg-white\/25:hover{background-color:rgb(255 255 255 / 0.25)}.hover\:bg-amber-200:hover{--tw-bg-opacity:1;background-color:rgb(253 230 138 / var(--tw-bg-opacity, 1))}.hover\:bg-slate-50:hover{--tw-bg-opacity:1;background-color:rgb(248 250 252 / var(--tw-bg-opacity, 1))}.hover\:from-\[\#1e6f8c\]:hover{--tw-gradient-from:#1e6f8c var(--tw-gradient-from-position);--tw-gradient-to:rgb(30 111 140 / 0) var(--tw-gradient-to-position);--tw-gradient-stops:var(--tw-gradient-from), var(--tw-gradient-to)}.hover\:to-\[\#145369\]:hover{--tw-gradient-to:#145369 var(--tw-gradient-to-position)}.hover\:text-amber-950:hover{--tw-text-opacity:1;color:rgb(69 26 3 / var(--tw-text-opacity, 1))}.focus\:border-\[\#145369\]:focus{--tw-border-opacity:1;border-color:rgb(20 83 105 / var(--tw-border-opacity, 1))}.focus\:bg-white:focus{--tw-bg-opacity:1;background-color:rgb(255 255 255 / var(--tw-bg-opacity, 1))}.focus\:outline-none:focus{outline:2px solid transparent;outline-offset:2px}@media (min-width: 640px){.sm\:left-4{left:1rem}.sm\:inline{display:inline}.sm\:inline-flex{display:inline-flex}.sm\:w-\[400px\]{width:400px}.sm\:grid-cols-2{grid-template-columns:repeat(2, minmax(0, 1fr))}.sm\:grid-cols-3{grid-template-columns:repeat(3, minmax(0, 1fr))}.sm\:flex-nowrap{flex-wrap:nowrap}.sm\:gap-2{gap:0.5rem}.sm\:p-4{padding:1rem}.sm\:px-6{padding-left:1.5rem;padding-right:1.5rem}.sm\:py-6{padding-top:1.5rem;padding-bottom:1.5rem}.sm\:text-base{font-size:1rem;line-height:1.5rem}.sm\:text-lg{font-size:1.125rem;line-height:1.75rem}.sm\:text-sm{font-size:0.875rem;line-height:1.25rem}.sm\:text-2xl{font-size:1.5rem;line-height:2rem}.sm\:text-xs{font-size:0.75rem;line-height:1rem}}@media (min-width: 768px){.md\:inline{display:inline}}</style></head>
+<body class="min-h-screen flex flex-col overflow-x-hidden protection-l1-on">
 
   <!-- Top Sticky Header -->
   <header class="alvan-pastel-header sticky top-0 z-30 shadow-md">
@@ -302,7 +964,7 @@
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <span id="badge-key" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-[#f7f3c7] text-[#362e4d] border border-white/80 shadow-xs">
-          🔑 <span id="badge-key-text">قفل کلید</span>
+          🔑 <span id="badge-key-text">کلید طلایی قفل</span>
         </span>
         <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-[#ff9aa2] text-[#362e4d] border border-white/70 shadow-xs">
           ⭐ <span id="star-count">0</span>
@@ -328,13 +990,23 @@
     <!-- Station Navigation Bar -->
     <div class="alvan-pastel-subnav">
       <div class="max-w-5xl w-full mx-auto px-2 sm:px-6 py-2 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
-        <div id="station-nav" class="flex items-center gap-1.5 flex-1 min-w-max"></div>
+        <div id="station-nav" class="flex items-center gap-1.5 flex-1 min-w-max"><button type="button" data-station="0" class="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-[#ff9aa2] text-[#362e4d] shadow-sm font-extrabold border border-white/70">
+          <span>🔑</span><span>۰. ایستگاه صفر</span>
+        </button><button type="button" data-station="1" class="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-white/55 text-[#8a82a6] border border-slate-200/60 cursor-not-allowed">
+          <span>🔒</span><span>۱. ببین و بشنو</span>
+        </button><button type="button" data-station="2" class="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-white/55 text-[#8a82a6] border border-slate-200/60 cursor-not-allowed">
+          <span>🔒</span><span>۲. شکار قصد</span>
+        </button><button type="button" data-station="3" class="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-white/55 text-[#8a82a6] border border-slate-200/60 cursor-not-allowed">
+          <span>🔒</span><span>۳. بخوان و اجرا کن</span>
+        </button><button type="button" data-station="4" class="px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap bg-white/55 text-[#8a82a6] border border-slate-200/60 cursor-not-allowed">
+          <span>🔒</span><span>۴. باشگاه قهرمانان قصد</span>
+        </button></div>
         <label class="author-only flex items-center gap-1.5 text-[11px] text-[#362e4d] font-bold cursor-pointer shrink-0 pr-2 border-r border-[#c7ceff]">
-          <input id="toggle-demo-unlock" type="checkbox" class="accent-[#5e548e] w-3.5 h-3.5 cursor-pointer" />
+          <input id="toggle-demo-unlock" type="checkbox" class="accent-[#5e548e] w-3.5 h-3.5 cursor-pointer">
           <span>حالت پیش‌نمایش (باز کردن قفل‌ها)</span>
         </label>
         <label class="author-only flex items-center gap-1.5 text-[11px] text-[#362e4d] font-bold cursor-pointer shrink-0 pr-2 border-r border-[#c7ceff]" title="واترمارک پویا روی ویدئوها + تار شدن صفحه هنگام خروج از پنجره">
-          <input id="toggle-protection-l1" type="checkbox" checked class="accent-[#5e548e] w-3.5 h-3.5 cursor-pointer" />
+          <input id="toggle-protection-l1" type="checkbox" checked="" class="accent-[#5e548e] w-3.5 h-3.5 cursor-pointer">
           <span>🛡️ محافظت سطح ۱</span>
         </label>
       </div>
@@ -345,7 +1017,7 @@
   <main id="app-root" class="flex-1 max-w-5xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-16"></main>
 
   <!-- Toast Notification -->
-  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl bg-[#145369] text-white text-sm font-bold shadow-lg border border-amber-300/40 max-w-md text-center"></div>
+  <div id="toast" class="fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-[#145369] text-white text-sm font-bold shadow-lg border border-amber-300/40 max-w-md text-center hidden">⏳ در حال بسته‌بندی متن‌ها، تصاویر و فایل‌های صوتی...</div>
 
   <!-- Nightly Bread Modal -->
   <div id="modal-nightly" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
@@ -365,7 +1037,7 @@
         <button id="btn-play-nightly" type="button" class="w-full py-2.5 rounded-xl bg-[#145369] hover:bg-[#1e6f8c] text-white font-bold text-sm transition flex items-center justify-center gap-2">
           ▶ پخش صوت داستان شبانه
         </button>
-        <audio id="audio-nightly-el" class="w-full mt-2 hidden" controls controlsList="nodownload noplaybackrate"></audio>
+        <audio id="audio-nightly-el" class="w-full mt-2 hidden" controls="" controlslist="nodownload noplaybackrate"></audio>
       </div>
       <div class="mb-4">
         <div class="text-xs font-bold text-slate-500 mb-2">ستاره‌های ۷ شب این هفته (روی امشب بزن):</div>
@@ -378,7 +1050,7 @@
   </div>
 
   <!-- Export Final Version Modal -->
-  <div id="modal-export" class="fixed inset-0 z-40 hidden bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+  <div id="modal-export" class="fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 hidden">
     <div class="bg-white rounded-2xl max-w-md w-full p-5 shadow-2xl border border-slate-100 fade-in space-y-4">
       <div class="flex items-center justify-between">
         <h2 class="font-extrabold text-lg text-[#145369]">💾 ذخیره و خروجی نسخه نهایی</h2>
@@ -387,10 +1059,18 @@
       <p class="text-xs sm:text-sm text-slate-600 leading-relaxed">
         تمامی <strong>متن‌های ویرایش‌شده</strong>، <strong>فایل‌های صوتی بارگذاری‌شده</strong> و <strong>تصویر آقای قصدی و لفظی</strong> داخل یک فایل HTML مستقل و قابل اجرا روی هر مرورگر یا سایت بسته‌بندی و دانلود می‌شوند.
       </p>
-      <div id="export-summary" class="bg-[#f2f7f9] rounded-xl p-3 text-xs text-[#145369] space-y-1 border border-teal-100"></div>
+      <div id="export-summary" class="bg-[#f2f7f9] rounded-xl p-3 text-xs text-[#145369] space-y-1 border border-teal-100">
+        <div>• فایل‌های صوتی بارگذاری‌شده: <strong>0 فایل</strong></div>
+        <div>• انیمیشن‌های ایستگاه صفر (۴ بخش): <strong>0 از ۴ بارگذاری شده</strong></div>
+        <div>• تصویر آقای قصدی و آقای لفظی: <strong>هنوز بارگذاری نشده</strong></div>
+        <div>• ویدئوهای پیش‌گرمایش گام ۵ (۲ زیرشاخه): <strong>0 از ۲ بارگذاری شده</strong></div>
+        <div>• ویدئو انیمیشن داستان درس ۱: <strong>هنوز بارگذاری نشده</strong></div>
+        <div>• تصاویر اصلی داستان درس ۱: <strong>۸ پنل کامل ✓</strong></div>
+        <div>• ویرایش و حذف نوشته‌ها و دکمه‌ها: <strong>آماده بسته‌بندی ✓</strong></div>
+      </div>
       <div id="export-video-opt-wrap" class="hidden bg-amber-50 border border-amber-200 rounded-xl p-3 space-y-1.5 text-xs">
         <label class="flex items-start gap-2 cursor-pointer font-bold text-amber-900">
-          <input id="chk-embed-video" type="checkbox" checked class="mt-0.5 accent-[#145369] w-4 h-4 shrink-0" />
+          <input id="chk-embed-video" type="checkbox" checked="" class="mt-0.5 accent-[#145369] w-4 h-4 shrink-0">
           <span>گنجاندن فایل ویدئو داخل خود فایل HTML (مناسب ویدئوهای زیر ۶۰ مگابایت)</span>
         </label>
         <div id="export-video-hint" class="text-[11px] text-amber-800 leading-relaxed">
@@ -399,7 +1079,7 @@
       </div>
       <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 text-xs">
         <label class="flex items-start gap-2 cursor-pointer font-bold text-[#145369]">
-          <input id="chk-export-protection-l1" type="checkbox" checked class="mt-0.5 accent-[#145369] w-4 h-4 shrink-0" />
+          <input id="chk-export-protection-l1" type="checkbox" checked="" class="mt-0.5 accent-[#145369] w-4 h-4 shrink-0">
           <span>🛡️ فعال بودن محافظت سطح ۱ در فایل خروجی (واترمارک پویا با نام دانش‌آموز، تار شدن هنگام خروج از صفحه و بستن کلیدهای ذخیره)</span>
         </label>
       </div>
@@ -437,7 +1117,7 @@
   </div>
 
   <!-- Level 1 Privacy Blur Shield -->
-  <div id="privacy-blur-shield" class="fixed inset-0 z-[90] hidden bg-slate-950/75 backdrop-blur-xl flex items-center justify-center p-6 text-center cursor-pointer">
+  <div id="privacy-blur-shield" class="fixed inset-0 z-[90] bg-slate-950/75 backdrop-blur-xl flex items-center justify-center p-6 text-center cursor-pointer hidden">
     <div class="bg-white/95 rounded-2xl max-w-sm w-full p-6 shadow-2xl border border-amber-300 space-y-3">
       <div class="text-3xl">🛡️</div>
       <div class="font-extrabold text-[#145369] text-base">محتوای آموزشی ألوان ۱ محافظت می‌شود</div>
@@ -447,7 +1127,7 @@
   </div>
 
   <!-- Universal Image Editor Modal -->
-  <input id="cms-quick-img-input" type="file" accept="image/*" class="hidden" />
+  <input id="cms-quick-img-input" type="file" accept="image/*" class="hidden">
   <div id="modal-img-editor" class="fixed inset-0 z-50 hidden bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4">
     <div class="bg-white rounded-2xl max-w-xl w-full max-h-[92vh] overflow-y-auto p-5 shadow-2xl border border-slate-100 fade-in">
       <div class="flex items-center justify-between mb-3">
@@ -455,12 +1135,12 @@
         <button id="btn-close-img-editor" type="button" class="w-8 h-8 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 font-bold">✕</button>
       </div>
       <div class="bg-slate-100 rounded-2xl border border-slate-200 p-3 flex items-center justify-center overflow-hidden min-h-[200px] max-h-[260px] mb-4">
-        <img id="img-editor-preview" src="" alt="پیش‌نمایش تصویر" class="max-h-[230px] max-w-full rounded-xl transition-transform duration-150" />
+        <img id="img-editor-preview" src="" alt="پیش‌نمایش تصویر" class="max-h-[230px] max-w-full rounded-xl transition-transform duration-150">
       </div>
       <div class="flex flex-wrap items-center gap-2 mb-4">
         <label class="cursor-pointer px-3.5 py-2 rounded-xl bg-[#145369] hover:bg-[#1e6f8c] text-white text-xs font-bold inline-flex items-center gap-1.5">
           <span>📤 انتخاب تصویر جدید از سیستم</span>
-          <input id="img-editor-file" type="file" accept="image/*" class="hidden" />
+          <input id="img-editor-file" type="file" accept="image/*" class="hidden">
         </label>
         <button id="btn-img-rot-l" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">↺ چرخش چپ</button>
         <button id="btn-img-rot-r" type="button" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">↻ چرخش راست</button>
@@ -472,21 +1152,21 @@
             <span>🔍 بزرگنمایی</span>
             <span id="lbl-img-scale">100%</span>
           </div>
-          <input id="rng-img-scale" type="range" min="0.5" max="2.5" step="0.05" value="1" class="w-full accent-[#145369]" />
+          <input id="rng-img-scale" type="range" min="0.5" max="2.5" step="0.05" value="1" class="w-full accent-[#145369]">
         </div>
         <div>
           <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
             <span>☀️ روشنایی</span>
             <span id="lbl-img-bright">100%</span>
           </div>
-          <input id="rng-img-bright" type="range" min="50" max="150" step="2" value="100" class="w-full accent-[#145369]" />
+          <input id="rng-img-bright" type="range" min="50" max="150" step="2" value="100" class="w-full accent-[#145369]">
         </div>
         <div>
           <div class="flex items-center justify-between text-[11px] font-bold text-slate-600 mb-1">
             <span>🌓 کنتراست</span>
             <span id="lbl-img-contrast">100%</span>
           </div>
-          <input id="rng-img-contrast" type="range" min="50" max="150" step="2" value="100" class="w-full accent-[#145369]" />
+          <input id="rng-img-contrast" type="range" min="50" max="150" step="2" value="100" class="w-full accent-[#145369]">
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-4">
@@ -499,7 +1179,7 @@
         </div>
         <div>
           <label for="inp-img-alt" class="block text-[11px] font-bold text-slate-600 mb-1">🏷️ توضیح تصویر (Alt)</label>
-          <input id="inp-img-alt" type="text" placeholder="توضیح کوتاه تصویر..." class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white text-slate-700" />
+          <input id="inp-img-alt" type="text" placeholder="توضیح کوتاه تصویر..." class="w-full rounded-xl border border-slate-200 px-3 py-2 text-xs bg-white text-slate-700">
         </div>
       </div>
       <div class="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
@@ -530,7 +1210,7 @@
             <span>مربی هوشمند ألوان ۱</span>
             <span id="agent-mode-badge" class="px-1.5 py-0.5 rounded-full bg-emerald-400/25 text-emerald-100 border border-emerald-300/40 text-[10px] font-bold">مغز داخلی ألوان</span>
           </div>
-          <div id="agent-context-pill" class="text-[11px] text-teal-100 truncate">آماده پاسخ‌گویی طبق کتاب معلم</div>
+          <div id="agent-context-pill" class="text-[11px] text-teal-100 truncate">الان در گام 1 از 14: پروفایل هم‌سفر و خوش‌آمدگویی</div>
         </div>
       </div>
       <div class="flex items-center gap-1 shrink-0">
@@ -550,7 +1230,7 @@
         مربی همین الان بدون نیاز به کلید و با <strong>قوانین کامل کتاب معلم</strong> پاسخ می‌دهد. اگر می‌خواهید مستقیم به مدل زنده <strong>Gemini 2.5 Flash</strong> وصل شود، کلید API خود را از Google AI Studio اینجا وارد کنید:
       </p>
       <div class="flex gap-1.5">
-        <input id="inp-agent-apikey" type="password" dir="ltr" placeholder="AIzaSy... (اختیاری)" class="flex-1 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-[#145369]" />
+        <input id="inp-agent-apikey" type="password" dir="ltr" placeholder="AIzaSy... (اختیاری)" class="flex-1 px-2.5 py-1.5 rounded-xl border border-amber-300 bg-white text-slate-800 text-xs focus:outline-none focus:border-[#145369]">
         <button id="btn-agent-save-key" type="button" class="px-3 py-1.5 rounded-xl bg-[#145369] hover:bg-[#1e6f8c] text-white font-bold text-xs shrink-0">ذخیره</button>
       </div>
       <div class="flex flex-wrap items-center justify-between gap-1.5 pt-1">
@@ -565,11 +1245,19 @@
     <div id="agent-messages" class="flex-1 overflow-y-auto p-3.5 space-y-2.5 bg-[#f7fafb] min-h-[210px]"></div>
 
     <!-- Context-Aware Quick Question Chips -->
-    <div id="agent-quick-chips" class="px-3 py-2 bg-white border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0"></div>
+    <div id="agent-quick-chips" class="px-3 py-2 bg-white border-t border-slate-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+          <button type="button" data-agent-chip="راز کلید طلایی چیه؟" class="px-2.5 py-1 rounded-full bg-teal-50 hover:bg-amber-100 text-[#145369] border border-teal-200 text-[11px] font-bold whitespace-nowrap shrink-0 transition">راز کلید طلایی چیه؟</button>
+        
+          <button type="button" data-agent-chip="فرق سکه و خمیر چیه؟" class="px-2.5 py-1 rounded-full bg-teal-50 hover:bg-amber-100 text-[#145369] border border-teal-200 text-[11px] font-bold whitespace-nowrap shrink-0 transition">فرق سکه و خمیر چیه؟</button>
+        
+          <button type="button" data-agent-chip="نان شب یعنی چی؟" class="px-2.5 py-1 rounded-full bg-teal-50 hover:bg-amber-100 text-[#145369] border border-teal-200 text-[11px] font-bold whitespace-nowrap shrink-0 transition">نان شب یعنی چی؟</button>
+        
+          <button type="button" data-agent-chip="آقای قصدی و لفظی کی‌ان؟" class="px-2.5 py-1 rounded-full bg-teal-50 hover:bg-amber-100 text-[#145369] border border-teal-200 text-[11px] font-bold whitespace-nowrap shrink-0 transition">آقای قصدی و لفظی کی‌ان؟</button>
+        </div>
 
     <!-- Input Bar -->
     <form id="agent-form" class="p-2.5 bg-white border-t border-slate-200 flex items-center gap-2 shrink-0">
-      <input id="agent-input" type="text" autocomplete="off" placeholder="سوالت رو بپرس (مثلاً: عطر قصد یعنی چی؟)" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#145369] focus:outline-none text-xs sm:text-sm text-slate-800" />
+      <input id="agent-input" type="text" autocomplete="off" placeholder="سوالت رو بپرس (مثلاً: عطر قصد یعنی چی؟)" class="flex-1 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#145369] focus:outline-none text-xs sm:text-sm text-slate-800">
       <button id="btn-agent-send" type="submit" class="px-3.5 py-2 rounded-xl bg-[#145369] hover:bg-[#1e6f8c] text-white font-extrabold text-xs sm:text-sm shrink-0 transition">ارسال</button>
     </form>
   </aside>
@@ -6848,5 +7536,5 @@
     // Initial render
     render();
   </script>
-</body>
-</html>
+
+</body></html>
