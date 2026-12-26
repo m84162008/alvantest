@@ -9,17 +9,147 @@
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" />
   <style>
     :root {
-      --primary: #145369;
-      --primary-light: #1e6f8c;
-      --accent: #d98200;
-      --accent-soft: #fff6e5;
-      --bg: #f1f6f8;
+      --alvan-coral: #ff9aa2;
+      --alvan-peach: #ffdac1;
+      --alvan-butter: #f7f3c7;
+      --alvan-mint: #b5ead7;
+      --alvan-lavender: #c7ceff;
+      --alvan-ink: #362e4d;
+      --primary: #5e548e;
+      --primary-light: #766aa8;
+      --accent: #ff9aa2;
+      --accent-soft: #f7f3c7;
+      --bg: #fffcf5;
     }
     body {
       font-family: 'Vazirmatn', 'Noto Sans Arabic', Tahoma, sans-serif;
-      background-color: var(--bg);
-      color: #1c242b;
+      background: linear-gradient(155deg, #fffdf2 0%, #fff6f1 48%, #f4f6ff 100%);
+      background-attachment: fixed;
+      color: var(--alvan-ink);
       -webkit-tap-highlight-color: transparent;
+    }
+    /* Alvan Pastel Palette Theme Overrides (#ff9aa2, #ffdac1, #f7f3c7, #b5ead7, #c7ceff) */
+    header.alvan-pastel-header {
+      background: linear-gradient(95deg, #c7ceff 0%, #b5ead7 52%, #ffdac1 100%) !important;
+      color: #362e4d !important;
+      border-bottom: 3px solid transparent;
+      border-image: linear-gradient(90deg, #ff9aa2, #ffdac1, #f7f3c7, #b5ead7, #c7ceff) 1;
+    }
+    .alvan-pastel-subnav {
+      background: rgba(255, 255, 255, 0.72) !important;
+      backdrop-filter: blur(8px);
+      border-top: 1px solid rgba(199, 206, 255, 0.7) !important;
+    }
+    .bg-\[\#145369\] {
+      background-color: #5e548e !important;
+    }
+    .hover\:bg-\[\#1e6f8c\]:hover {
+      background-color: #4b4276 !important;
+    }
+    .text-\[\#145369\] {
+      color: #362e4d !important;
+    }
+    .bg-\[\#f2f7f9\] {
+      background-color: #f6f8ff !important;
+    }
+    .border-teal-100, .border-teal-200 {
+      border-color: #c7ceff !important;
+    }
+    .bg-teal-50 {
+      background-color: #eefbf5 !important;
+    }
+    .hover\:bg-teal-50:hover {
+      background-color: #e4f8ef !important;
+    }
+    .bg-amber-50, .bg-\[\#fffdf7\] {
+      background-color: #fcf9e0 !important;
+    }
+    .bg-amber-100 {
+      background-color: #f7f3c7 !important;
+    }
+    .bg-amber-400 {
+      background-color: #ffdac1 !important;
+      color: #362e4d !important;
+    }
+    .hover\:bg-amber-300:hover {
+      background-color: #ff9aa2 !important;
+      color: #362e4d !important;
+    }
+    .bg-amber-500 {
+      background-color: #ff9aa2 !important;
+      color: #362e4d !important;
+    }
+    .hover\:bg-amber-400:hover {
+      background-color: #ff8590 !important;
+      color: #362e4d !important;
+    }
+    .border-amber-200, .border-amber-300 {
+      border-color: #ffdac1 !important;
+    }
+    .text-amber-600, .text-amber-700, .text-amber-800, .text-amber-900 {
+      color: #7c4252 !important;
+    }
+    .bg-emerald-50, .bg-emerald-50\/80 {
+      background-color: #ebfaf3 !important;
+    }
+    .bg-emerald-100 {
+      background-color: #b5ead7 !important;
+      color: #215445 !important;
+    }
+    .border-emerald-200, .border-emerald-300 {
+      border-color: #b5ead7 !important;
+    }
+    .bg-emerald-500, .bg-emerald-600 {
+      background-color: #4aa88c !important;
+    }
+    .hover\:bg-emerald-400:hover, .hover\:bg-emerald-700:hover {
+      background-color: #3b9177 !important;
+    }
+    .text-teal-100 {
+      color: #4c436b !important;
+    }
+    .from-\[\#145369\]:not(#btn-agent-fab) {
+      background-image: linear-gradient(125deg, #c7ceff 0%, #b5ead7 48%, #ffdac1 100%) !important;
+      color: #362e4d !important;
+    }
+    .from-\[\#145369\]:not(#btn-agent-fab) .text-white,
+    .from-\[\#145369\]:not(#btn-agent-fab) .text-teal-100,
+    .from-\[\#145369\]:not(#btn-agent-fab) .text-teal-200 {
+      color: #362e4d !important;
+    }
+    .from-\[\#145369\]:not(#btn-agent-fab) .bg-white\/10,
+    .from-\[\#145369\]:not(#btn-agent-fab) .bg-white\/15 {
+      background-color: rgba(255, 255, 255, 0.78) !important;
+      color: #362e4d !important;
+    }
+    .from-\[\#145369\]:not(#btn-agent-fab) .bg-white\/5 {
+      background-color: rgba(255, 255, 255, 0.58) !important;
+      color: #5b5278 !important;
+    }
+    .from-amber-400.to-\[\#145369\],
+    .from-emerald-400.to-\[\#145369\] {
+      background-image: linear-gradient(90deg, #ff9aa2 0%, #ffdac1 35%, #b5ead7 70%, #5e548e 100%) !important;
+    }
+    .bg-gradient-to-br.from-slate-800.to-\[\#145369\] {
+      background-image: linear-gradient(135deg, #4b4276 0%, #6d5f9e 100%) !important;
+    }
+    #btn-agent-fab {
+      background: linear-gradient(135deg, #5e548e 0%, #7d6fb5 100%) !important;
+      border: 2px solid #ffdac1 !important;
+      color: #ffffff !important;
+    }
+    #agent-drawer > div:first-child {
+      background: linear-gradient(95deg, #c7ceff 0%, #ffdac1 100%) !important;
+      color: #362e4d !important;
+    }
+    #agent-drawer > div:first-child .text-white,
+    #agent-drawer > div:first-child .text-teal-100 {
+      color: #362e4d !important;
+    }
+    #toast {
+      background: #362e4d !important;
+      color: #ffffff !important;
+      border-color: #ff9aa2 !important;
     }
     .arabic-text {
       font-family: 'Vazirmatn', 'Noto Sans Arabic', 'Traditional Arabic', Tahoma, sans-serif;
@@ -41,9 +171,9 @@
       animation: pulseRing 1.6s infinite;
     }
     @keyframes pulseRing {
-      0% { box-shadow: 0 0 0 0 rgba(217, 130, 0, 0.45); }
-      70% { box-shadow: 0 0 0 10px rgba(217, 130, 0, 0); }
-      100% { box-shadow: 0 0 0 0 rgba(217, 130, 0, 0); }
+      0% { box-shadow: 0 0 0 0 rgba(255, 154, 162, 0.55); }
+      70% { box-shadow: 0 0 0 10px rgba(255, 154, 162, 0); }
+      100% { box-shadow: 0 0 0 0 rgba(255, 154, 162, 0); }
     }
     body.edit-mode-on [data-edit-path] {
       outline: 2px dashed #d98200;
@@ -140,8 +270,8 @@
       width: 100%;
       height: 58px;
       border-radius: 0.75rem;
-      background: linear-gradient(135deg, #0c2633 0%, #144357 100%);
-      border: 1px solid rgba(45, 212, 191, 0.25);
+      background: linear-gradient(135deg, #362e4d 0%, #524778 100%);
+      border: 1px solid #c7ceff;
     }
     @media (max-width: 640px) {
       .alvan-wf-canvas { height: 50px; }
@@ -160,51 +290,51 @@
 <body class="min-h-screen flex flex-col overflow-x-hidden">
 
   <!-- Top Sticky Header -->
-  <header class="sticky top-0 z-30 bg-[#145369] text-white shadow-md">
+  <header class="alvan-pastel-header sticky top-0 z-30 shadow-md">
     <div class="max-w-5xl w-full mx-auto px-3 sm:px-6 py-2.5 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <div class="w-9 h-9 rounded-xl bg-amber-400 text-[#145369] font-extrabold flex items-center justify-center text-lg shadow shrink-0">أ</div>
+        <div class="w-9 h-9 rounded-xl bg-[#ff9aa2] text-[#362e4d] font-extrabold flex items-center justify-center text-lg shadow-sm border border-white/70 shrink-0">أ</div>
         <div class="truncate">
-          <div class="font-extrabold text-sm sm:text-base leading-tight truncate">ألوانٌ من اللغة العربیّة ۱</div>
-          <div class="text-[11px] text-teal-100 truncate">پایلوت آنلاین · ایستگاه صفر و درس ۱</div>
+          <div class="font-extrabold text-sm sm:text-base leading-tight truncate text-[#362e4d]">ألوانٌ من اللغة العربیّة ۱</div>
+          <div class="text-[11px] text-[#4c436b] font-semibold truncate">پایلوت آنلاین · ایستگاه صفر و درس ۱</div>
         </div>
       </div>
 
       <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
-        <span id="badge-key" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-white/15 text-amber-200 border border-amber-300/30">
+        <span id="badge-key" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-[#f7f3c7] text-[#362e4d] border border-white/80 shadow-xs">
           🔑 <span id="badge-key-text">قفل کلید</span>
         </span>
-        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-bold bg-amber-500 text-white shadow-sm">
+        <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-[#ff9aa2] text-[#362e4d] border border-white/70 shadow-xs">
           ⭐ <span id="star-count">0</span>
         </span>
-        <button id="btn-open-nightly" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 transition">
+        <button id="btn-open-nightly" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/70 hover:bg-white text-[#362e4d] border border-white/80 transition shadow-xs">
           🌙 <span class="hidden sm:inline">نان شب</span>
         </button>
-        <button id="btn-toggle-fullscreen" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white transition" title="نمایش تمام‌صفحه">
+        <button id="btn-toggle-fullscreen" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/70 hover:bg-white text-[#362e4d] border border-white/80 transition shadow-xs" title="نمایش تمام‌صفحه">
           <span id="fs-btn-icon">⛶</span> <span id="fs-btn-label" class="hidden md:inline">تمام‌صفحه</span>
         </button>
-        <button id="btn-open-audio" type="button" class="author-only inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-amber-400 hover:bg-amber-300 text-[#145369] transition shadow-sm">
+        <button id="btn-open-audio" type="button" class="author-only inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#f7f3c7] hover:bg-[#ffdac1] text-[#362e4d] border border-white/80 transition shadow-xs">
           🎧 <span class="hidden sm:inline">بارگذاری صوت</span>
         </button>
-        <button id="btn-toggle-edit" type="button" class="author-only inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/15 hover:bg-white/25 text-white transition">
+        <button id="btn-toggle-edit" type="button" class="author-only inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-white/70 hover:bg-white text-[#362e4d] border border-white/80 transition shadow-xs">
           ✏️ <span class="hidden md:inline" id="btn-edit-label">ویرایش و حذف</span>
         </button>
-        <button id="btn-open-export" type="button" class="author-only inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-400 text-white transition shadow-sm">
+        <button id="btn-open-export" type="button" class="author-only inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl text-xs font-bold bg-[#5e548e] hover:bg-[#4b4276] text-white transition shadow-sm">
           💾 <span class="hidden sm:inline">خروجی نهایی</span>
         </button>
       </div>
     </div>
 
     <!-- Station Navigation Bar -->
-    <div class="bg-[#0f3f50] border-t border-white/10">
+    <div class="alvan-pastel-subnav">
       <div class="max-w-5xl w-full mx-auto px-2 sm:px-6 py-2 flex items-center justify-between gap-1.5 overflow-x-auto no-scrollbar">
         <div id="station-nav" class="flex items-center gap-1.5 flex-1 min-w-max"></div>
-        <label class="author-only flex items-center gap-1.5 text-[11px] text-teal-100 cursor-pointer shrink-0 pr-2 border-r border-white/15">
-          <input id="toggle-demo-unlock" type="checkbox" class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" />
+        <label class="author-only flex items-center gap-1.5 text-[11px] text-[#362e4d] font-bold cursor-pointer shrink-0 pr-2 border-r border-[#c7ceff]">
+          <input id="toggle-demo-unlock" type="checkbox" class="accent-[#5e548e] w-3.5 h-3.5 cursor-pointer" />
           <span>حالت پیش‌نمایش (باز کردن قفل‌ها)</span>
         </label>
-        <label class="author-only flex items-center gap-1.5 text-[11px] text-teal-100 cursor-pointer shrink-0 pr-2 border-r border-white/15" title="واترمارک پویا روی ویدئوها + تار شدن صفحه هنگام خروج از پنجره">
-          <input id="toggle-protection-l1" type="checkbox" checked class="accent-amber-400 w-3.5 h-3.5 cursor-pointer" />
+        <label class="author-only flex items-center gap-1.5 text-[11px] text-[#362e4d] font-bold cursor-pointer shrink-0 pr-2 border-r border-[#c7ceff]" title="واترمارک پویا روی ویدئوها + تار شدن صفحه هنگام خروج از پنجره">
+          <input id="toggle-protection-l1" type="checkbox" checked class="accent-[#5e548e] w-3.5 h-3.5 cursor-pointer" />
           <span>🛡️ محافظت سطح ۱</span>
         </label>
       </div>
@@ -1593,11 +1723,11 @@
         const active = state.activeStation === st.id;
         let cls = "px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 whitespace-nowrap ";
         if (active) {
-          cls += "bg-amber-400 text-[#145369] shadow";
+          cls += "bg-[#ff9aa2] text-[#362e4d] shadow-sm font-extrabold border border-white/70";
         } else if (unlocked) {
-          cls += "bg-white/10 text-white hover:bg-white/20";
+          cls += "bg-white/90 text-[#362e4d] hover:bg-[#c7ceff]/50 border border-[#c7ceff]";
         } else {
-          cls += "bg-white/5 text-teal-200/50 cursor-not-allowed";
+          cls += "bg-white/55 text-[#8a82a6] border border-slate-200/60 cursor-not-allowed";
         }
         return `<button type="button" data-station="${st.id}" class="${cls}">
           <span>${unlocked ? st.icon : "🔒"}</span><span>${st.label}</span>
@@ -2329,7 +2459,7 @@
           const ctx = new Ctx();
           const arrBuf = await blob.arrayBuffer();
           const decoded = await ctx.decodeAudioData(arrBuf.slice(0));
-          const targetRate = 16000;
+          const targetRate = 8000;
           let monoSamples;
           if (typeof OfflineAudioContext !== "undefined") {
             const length = Math.max(1, Math.ceil(decoded.duration * targetRate));
@@ -2394,6 +2524,7 @@
       };
     }
 
+    const refAudioInlineCache = {};
     async function getReferenceAudioInlineData(slotKey) {
       try {
         if (slotKey.startsWith("sn_") || slotKey === "s3_main") {
@@ -2406,7 +2537,11 @@
           for (const k of candidateKeys) {
             if (state.audioBlobs[k]) {
               const b = state.audioBlobs[k];
-              return { mimeType: (b.type || "audio/mpeg").split(";")[0], data: await blobToPureBase64(b) };
+              const sig = `${k}_${b.size}_${b.lastModified || 0}`;
+              if (refAudioInlineCache[sig]) return refAudioInlineCache[sig];
+              const converted = await convertAudioBlobForGemini(b, (b.type || "audio/mpeg").split(";")[0]);
+              refAudioInlineCache[sig] = converted;
+              return converted;
             }
             if (state.bakedAudioDataUrls[k] && state.bakedAudioDataUrls[k].startsWith("data:")) {
               const raw = state.bakedAudioDataUrls[k];
@@ -2628,6 +2763,10 @@
         state.voiceRecordings[slotKey] = rec;
       }
       if (rec.evalLoading) return;
+      if (!rec.isDemoOnly && rec.evalResult && rec.evalResult.live && !rec.evalResult.error) {
+        showToast("✅ این صدا قبلاً ارزیابی شده است؛ برای ارزیابی جدید، دوباره ضبط کن!");
+        return;
+      }
       const spec = getEvalTaskSpec(slotKey);
       rec.evalLoading = true;
       render();
@@ -6295,8 +6434,33 @@
     let activeGeminiModel = null;
     let discoveredModelsKey = null;
 
-    async function discoverAvailableGeminiModels(key) {
-      if (discoveredModelsKey === key && activeGeminiModel) return GEMINI_MODEL_CANDIDATES;
+    function loadCachedWorkingModel(key) {
+      try {
+        const raw = localStorage.getItem("alvan1_working_gemini_model");
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.keyTail === key.slice(-6) && parsed.model) return parsed.model;
+      } catch (e) {}
+      return null;
+    }
+
+    function saveCachedWorkingModel(key, model) {
+      try {
+        localStorage.setItem("alvan1_working_gemini_model", JSON.stringify({ keyTail: key.slice(-6), model }));
+      } catch (e) {}
+    }
+
+    async function discoverAvailableGeminiModels(key, forceRefresh = false) {
+      if (!forceRefresh && !activeGeminiModel) {
+        const cached = loadCachedWorkingModel(key);
+        if (cached) {
+          activeGeminiModel = cached;
+          if (!GEMINI_MODEL_CANDIDATES.includes(cached)) GEMINI_MODEL_CANDIDATES.unshift(cached);
+          discoveredModelsKey = key;
+          return GEMINI_MODEL_CANDIDATES;
+        }
+      }
+      if (!forceRefresh && discoveredModelsKey === key && activeGeminiModel) return GEMINI_MODEL_CANDIDATES;
       try {
         const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`);
         if (!res.ok) return GEMINI_MODEL_CANDIDATES;
@@ -6386,16 +6550,21 @@
             } catch (e) {}
             const err = new Error(detail);
             lastErr = err;
+            if (res.status === 503 || res.status === 500) {
+              await new Promise(r => setTimeout(r, 650));
+              continue;
+            }
             if (res.status === 404 || res.status === 429 || (opts && opts.requireAudio && res.status === 400 && !detail.toLowerCase().includes("api_key_invalid") && !detail.toLowerCase().includes("api key not valid"))) continue;
             throw err;
           }
           const data = await res.json();
           activeGeminiModel = model;
+          saveCachedWorkingModel(key, model);
           return { data, model };
         } catch (err) {
           lastErr = err;
           const m = String(err && err.message || "");
-          if (m.includes("HTTP 404") || m.includes("HTTP 429")) continue;
+          if (m.includes("HTTP 404") || m.includes("HTTP 429") || m.includes("HTTP 503") || m.includes("HTTP 500")) continue;
           throw err;
         }
       }
@@ -6403,7 +6572,7 @@
     }
 
     async function callLiveGeminiAgent(userText) {
-      const history = agentState.messages.slice(-8).map(m => ({
+      const history = agentState.messages.slice(-6).map(m => ({
         role: m.role === "assistant" ? "model" : "user",
         parts: [{ text: m.text }]
       }));
